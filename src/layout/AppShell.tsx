@@ -30,7 +30,7 @@ export default function AppShell() {
           <div className="text-[11px] text-sidebar-muted truncate">{t('app.tagline')}</div>
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto py-3">
+      <div className="flex-1 overflow-y-auto py-3 [scrollbar-color:rgb(255_255_255/0.15)_transparent] [scrollbar-width:thin]">
         {groups.map((g) => (
           <div key={g.key} className="mb-3">
             <div className="px-5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-sidebar-muted">{t(`nav.${g.key}`)}</div>
