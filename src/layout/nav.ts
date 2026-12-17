@@ -37,7 +37,6 @@ export const NAV: NavGroup[] = [
   ] },
   { key: 'reports', items: [
     { key: 'ops_reports', path: '/reports/operations', icon: BarChart3, module: 'ops_reports', phase: 5 },
-    { key: 'finance_reports', path: '/reports/finance', icon: FileBarChart, module: 'finance_reports', phase: 5 },
     { key: 'hr_reports', path: '/reports/employees', icon: ClipboardList, module: 'hr_reports', phase: 5 },
   ] },
   { key: 'admin', items: [
