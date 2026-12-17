@@ -1,0 +1,59 @@
+/* =====================================================================
+   Alwaad-Munjaz design tokens
+   Source: official logo
+     - Brand orange   #F55B01  (the "X" mark, the word المنجز)
+     - Brand charcoal #1D1D1B  (the "X" mark, الوعد, للخدمات اللوجستية)
+   Every colour below is a tint/shade of these two or a warm neutral that
+   sits between them. Values are space-separated RGB for Tailwind alpha.
+   Contrast notes (WCAG):
+     brand-600 #C94A00 on white = 4.7:1 -> solid buttons with white text
+     brand-500 #F55B01 on charcoal = 5.1:1 -> active items in the sidebar
+   ===================================================================== */
+:root {
+  /* brand orange scale */
+  --brand-50:  255 244 237;  /* #FFF4ED */
+  --brand-100: 255 228 210;  /* #FFE4D2 */
+  --brand-200: 254 200 164;  /* #FEC8A4 */
+  --brand-300: 252 160 104;  /* #FCA068 */
+  --brand-400: 249 122 46;   /* #F97A2E */
+  --brand-500: 245 91 1;     /* #F55B01  logo orange */
+  --brand-600: 201 74 0;     /* #C94A00  buttons */
+  --brand-700: 168 61 0;     /* #A83D00 */
+  --brand-800: 126 46 0;     /* #7E2E00 */
+  --brand-900: 84 31 0;      /* #541F00 */
+
+  /* text (charcoal from the logo) */
+  --ink:   29 29 27;         /* #1D1D1B  primary text, logo charcoal */
+  --ink-2: 95 94 90;         /* #5F5E5A  secondary text */
+  --ink-3: 143 141 136;      /* #8F8D88  placeholders, hints */
+
+  /* surfaces */
+  --surface:       247 246 244;  /* #F7F6F4  app background (warm off-white) */
+  --surface-card:  255 255 255;  /* #FFFFFF  cards */
+  --surface-muted: 240 238 235;  /* #F0EEEB  table headers, inputs */
+
+  /* sidebar (logo charcoal) */
+  --sidebar:       29 29 27;     /* #1D1D1B */
+  --sidebar-hover: 44 44 41;     /* #2C2C29 */
+  --sidebar-text:  236 235 232;  /* #ECEBE8 */
+  --sidebar-muted: 160 158 152;  /* #A09E98 */
+
+  /* borders */
+  --line:        231 229 225;    /* #E7E5E1 */
+  --line-strong: 212 209 203;    /* #D4D1CB */
+
+  /* status (muted so they don't compete with the brand) */
+  --success: 31 122 74;          /* #1F7A4A */
+  --success-soft: 230 243 236;
+  --warning: 161 98 7;           /* #A16207  amber, darker than brand orange */
+  --warning-soft: 252 243 220;
+  --danger: 185 28 28;           /* #B91C1C */
+  --danger-soft: 253 232 232;
+  --info: 55 65 81;              /* #374151  charcoal-grey, no foreign hue */
+  --info-soft: 241 241 239;
+
+  --font-ar: 'IBM Plex Sans Arabic', 'Tajawal', system-ui, sans-serif;
+  --font-en: 'Inter', system-ui, sans-serif;
+  --font-sans: var(--font-ar);
+}
+html[lang='en'] { --font-sans: var(--font-en); }

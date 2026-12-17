@@ -1,0 +1,17 @@
+@import './styles/tokens.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body { @apply bg-surface text-ink font-sans antialiased; font-feature-settings: 'tnum' 1; }
+  :focus-visible { outline: 2px solid rgb(var(--brand-500)); outline-offset: 2px; }
+}
+@layer components {
+  .card { @apply bg-surface-card border border-line rounded-card shadow-card; }
+  .input { @apply w-full h-10 px-3 rounded-lg bg-surface-card border border-line-strong text-sm text-ink placeholder:text-ink-3 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-surface-muted; }
+  .label { @apply block text-sm font-medium text-ink mb-1.5; }
+  .th { @apply px-4 py-3 text-start text-xs font-semibold uppercase tracking-wide text-ink-2 bg-surface-muted border-b border-line; }
+  .td { @apply px-4 py-3 text-sm border-b border-line align-middle; }
+}

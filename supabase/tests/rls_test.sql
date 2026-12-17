@@ -1,0 +1,125 @@
+-- RLS / permission tests. Run with scripts/test-db.sh (local PostgreSQL).
+-- Uses obviously fake test identities; nothing here is company data.
+\set ON_ERROR_STOP 1
+begin;
+
+-- test users
+insert into auth.users(id, email) values
+  ('00000000-0000-0000-0000-00000000000a','super@test.local'),
+  ('00000000-0000-0000-0000-00000000000b','acct@test.local'),
+  ('00000000-0000-0000-0000-00000000000c','rider1@test.local'),
+  ('00000000-0000-0000-0000-00000000000d','rider2@test.local'),
+  ('00000000-0000-0000-0000-00000000000e','ops@test.local');
+
+update public.profiles set status='active', is_super_admin=true, account_type='admin'
+ where id='00000000-0000-0000-0000-00000000000a';
+update public.profiles set status='active', role_id=(select id from roles where key='accountant')
+ where id='00000000-0000-0000-0000-00000000000b';
+update public.profiles set status='active', account_type='rider', role_id=(select id from roles where key='rider')
+ where id in ('00000000-0000-0000-0000-00000000000c','00000000-0000-0000-0000-00000000000d');
+update public.profiles set status='active', role_id=(select id from roles where key='operations')
+ where id='00000000-0000-0000-0000-00000000000e';
+
+insert into public.riders(rider_code, full_name, profile_id) values
+  ('TEST-R1','Test Rider One','00000000-0000-0000-0000-00000000000c'),
+  ('TEST-R2','Test Rider Two','00000000-0000-0000-0000-00000000000d');
+
+create or replace function pg_temp.as_user(u text) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', u, true);
+  execute 'set local role authenticated';
+end $$;
+create or replace function pg_temp.check(cond boolean, msg text) returns void language plpgsql as $$
+begin
+  if not cond then raise exception 'FAIL: %', msg; end if;
+  raise notice 'ok  - %', msg;
+end $$;
+
+-- 1. rider sees only own record
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from riders) = 1, 'rider sees exactly one rider row');
+select pg_temp.check((select rider_code from riders) = 'TEST-R1', 'rider sees own row');
+select pg_temp.check((select count(*) from profiles) = 1, 'rider sees only own profile');
+select pg_temp.check(not has_permission('payroll','view'), 'rider has no payroll module access');
+select pg_temp.check((select count(*) from audit_logs) = 0, 'rider cannot read audit logs');
+reset role;
+
+-- 2. rider cannot change own permissions / role
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+do $$ begin
+  insert into user_permissions(user_id, module_key, action, granted)
+  values ('00000000-0000-0000-0000-00000000000c','payroll','view',true);
+  raise exception 'FAIL: rider inserted own permission';
+exception when insufficient_privilege then raise notice 'ok  - rider cannot grant self permission';
+end $$;
+update profiles set is_super_admin = true where id = '00000000-0000-0000-0000-00000000000c';
+reset role;
+select pg_temp.check(not (select is_super_admin from profiles where id='00000000-0000-0000-0000-00000000000c'),
+  'rider cannot make self super admin');
+
+-- 3. accountant: finance yes, users no
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check(has_permission('payroll','create'), 'accountant can create payroll');
+select pg_temp.check(not has_permission('users','view'), 'accountant cannot view users');
+select pg_temp.check((select count(*) from riders) = 2, 'accountant can view riders');
+do $$ begin
+  insert into riders(rider_code, full_name) values ('X','X');
+  raise exception 'FAIL: accountant created rider';
+exception when insufficient_privilege then raise notice 'ok  - accountant cannot create riders';
+end $$;
+reset role;
+
+-- 4. per-user override: revoke payroll.create from accountant
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into user_permissions(user_id, module_key, action, granted)
+values ('00000000-0000-0000-0000-00000000000b','payroll','create',false);
+select pg_temp.check(not has_permission('payroll','create','00000000-0000-0000-0000-00000000000b'),
+  'override revokes accountant payroll.create');
+-- grant ops users.view as an override
+insert into user_permissions(user_id, module_key, action, granted)
+values ('00000000-0000-0000-0000-00000000000e','users','view',true);
+select pg_temp.check(has_permission('users','view','00000000-0000-0000-0000-00000000000e'),
+  'override grants ops users.view');
+-- super admin cannot demote self
+do $$ begin
+  update profiles set is_super_admin=false where id='00000000-0000-0000-0000-00000000000a';
+  raise exception 'FAIL: super admin demoted self';
+exception when insufficient_privilege then raise notice 'ok  - super admin cannot demote self';
+end $$;
+-- deactivate rider 2
+update profiles set status='inactive' where id='00000000-0000-0000-0000-00000000000d';
+reset role;
+
+-- 5. inactive rider sees nothing
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.check((select count(*) from riders) = 0, 'inactive rider sees no rider rows');
+select pg_temp.check((select count(*) from my_permissions()) = 0, 'inactive rider has no permissions');
+reset role;
+
+-- 6. ops cannot change roles (only super admin)
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+update roles set name_en = 'hacked' where key = 'operations';
+reset role;
+select pg_temp.check((select name_en from roles where key='operations') = 'Operations Manager',
+  'non-super-admin cannot edit roles');
+
+-- 7. audit trail exists and cannot be edited
+select pg_temp.check((select count(*) from audit_logs where table_name='user_permissions') = 2,
+  'permission changes are audited');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+do $$ begin
+  delete from audit_logs;
+  raise exception 'FAIL: audit log deleted';
+exception when insufficient_privilege then raise notice 'ok  - audit logs cannot be deleted';
+end $$;
+reset role;
+
+-- 8. super admin effective permissions = all module actions
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.check(
+  (select count(*) from my_permissions()) = (select sum(cardinality(actions)) from modules),
+  'super admin has every permission');
+reset role;
+
+rollback;
+\echo 'ALL RLS TESTS PASSED'
