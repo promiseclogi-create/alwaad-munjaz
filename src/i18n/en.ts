@@ -17,6 +17,8 @@ const en = {
       invalid_credentials: 'Incorrect username or password.',
       account_inactive: 'This account is deactivated. Contact your administrator.',
       account_pending: 'This account is awaiting activation by an administrator.',
+      profile_missing: 'This login has no profile in the system yet. Ask an administrator to set it up.',
+      profile_unreadable: 'Signed in, but the system could not read your profile (database permissions). Contact your administrator.',
       generic: 'Something went wrong. Please try again.',
     },
     changePassword: 'Set a new password', changePasswordHint: 'Your administrator requires you to set a new password before continuing.',

@@ -60,10 +60,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password,
     });
     if (error) throw new Error(error.message.toLowerCase().includes('banned') ? 'account_inactive' : 'invalid_credentials');
-    const { data: prof } = await supabase.from('profiles').select('status').eq('id', data.user.id).maybeSingle();
-    if (!prof || prof.status !== 'active') {
+    const { data: prof, error: profErr } = await supabase.from('profiles').select('status').eq('id', data.user.id).maybeSingle();
+    if (profErr || !prof || prof.status !== 'active') {
       await supabase.auth.signOut();
-      throw new Error(prof?.status === 'pending' ? 'account_pending' : 'account_inactive');
+      if (profErr) { console.error('profile read failed', profErr); throw new Error('profile_unreadable'); }
+      throw new Error(!prof ? 'profile_missing' : prof.status === 'pending' ? 'account_pending' : 'account_inactive');
     }
     await supabase.rpc('record_login');
   }, []);
