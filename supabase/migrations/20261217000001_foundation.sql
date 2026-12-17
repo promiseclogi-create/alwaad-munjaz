@@ -452,3 +452,9 @@ select public._seed_role('hr','leave',      '{view,create,edit,approve,export}')
 select public._seed_role('hr','hr_reports', '{view,export}');
 
 drop function public._seed_role(text, text, public.permission_action[]);
+
+-- backfill: logins created before this migration get a (pending) profile
+insert into public.profiles (id, email, full_name, status)
+select u.id, u.email, coalesce(u.raw_user_meta_data->>'full_name', ''), 'pending'
+  from auth.users u
+ where not exists (select 1 from public.profiles p where p.id = u.id);
