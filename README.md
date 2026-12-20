@@ -8,7 +8,7 @@ Arabic (RTL) is the primary language; English (LTR) is fully supported.
 | Phase | Scope | State |
 |---|---|---|
 | 1 | Brand system, database foundation, auth, roles & permissions, AR/EN shell | **done** |
-| 2 | Import accounts + riders files, matching, validation | next (needs the two files) |
+| 2 | Data Import screen; rider import with logins (username = Rider ID) | **done** |
 | 3 | Dashboard, riders, employees, operations, performance | planned |
 | 4 | Income, expenses, advances, payroll engine, financial reports | planned |
 | 5 | Fleet, notifications, advanced reports, Excel/PDF exports | planned |
@@ -39,7 +39,7 @@ Fonts: IBM Plex Sans Arabic (AR) and Inter (EN).
 1. Create a Supabase project.
 2. **Database**: run `supabase/setup.sql` in the SQL Editor
    (or `supabase db push` with the CLI, which applies `supabase/migrations`).
-3. **Edge function**: deploy `supabase/functions/admin-users`
+3. **Edge functions**: deploy `supabase/functions/admin-users` and `supabase/functions/import-riders`
    (`supabase functions deploy admin-users`, or Dashboard → Edge Functions → paste the file).
    `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are provided automatically.
    Optional secrets: `LOGIN_EMAIL_DOMAIN`, `ALLOWED_ORIGIN`.
@@ -53,6 +53,7 @@ Fonts: IBM Plex Sans Arabic (AR) and Inter (EN).
 npm run dev            # local dev server
 npm run build          # type-check + production build
 npm run lint
+npm test               # unit tests (import validation)
 ./scripts/test-db.sh   # applies migrations to a throwaway local Postgres and runs RLS tests
 ./scripts/build-setup-sql.sh   # regenerate supabase/setup.sql after changing migrations
 ```

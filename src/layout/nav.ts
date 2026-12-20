@@ -42,7 +42,7 @@ export const NAV: NavGroup[] = [
   { key: 'admin', items: [
     { key: 'users', path: '/admin/users', icon: UserCog, module: 'users' },
     { key: 'roles', path: '/admin/roles', icon: ShieldCheck, module: 'roles' },
-    { key: 'data_import', path: '/admin/import', icon: Upload, module: 'data_import', phase: 2 },
+    { key: 'data_import', path: '/admin/import', icon: Upload, module: 'data_import' },
     { key: 'notifications', path: '/admin/notifications', icon: Bell, module: 'notifications', phase: 5 },
     { key: 'audit_logs', path: '/admin/audit', icon: ScrollText, module: 'audit_logs' },
     { key: 'settings', path: '/admin/settings', icon: Settings, module: 'settings', phase: 5 },
