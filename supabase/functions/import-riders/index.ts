@@ -2,7 +2,9 @@
 // Server-side rider import. Called by the Data Import screen after the admin
 // has previewed, mapped and validated a file.
 //
-// POST { import_id, activate: boolean, rows: RiderRow[] }
+// POST { import_id, activate: boolean, shared_password?: string, rows: RiderRow[] }
+// shared_password: one admin-chosen first-login password for every rider
+// (still must be changed at first sign-in); otherwise a random one per rider.
 // For every row:
 //   - skips it if the Rider ID already exists (never overwrites)
 //   - creates the rider, optional bank details, and a login whose username
@@ -78,12 +80,14 @@ Deno.serve(async (req) => {
     if (data !== true) return json({ error: "forbidden" }, 403);
   }
 
-  let body: { import_id?: string; activate?: boolean; rows?: RiderRow[] };
+  let body: { import_id?: string; activate?: boolean; shared_password?: string; rows?: RiderRow[] };
   try { body = await req.json(); } catch { return json({ error: "invalid_json" }, 400); }
   const rows = Array.isArray(body.rows) ? body.rows : [];
   if (!body.import_id) return json({ error: "import_id_required" }, 400);
   if (!rows.length || rows.length > MAX_ROWS) return json({ error: "invalid_row_count" }, 400);
   const activate = body.activate !== false;
+  const shared = typeof body.shared_password === "string" ? body.shared_password : null;
+  if (shared !== null && (shared.length < 8 || shared.length > 72)) return json({ error: "weak_password" }, 400);
 
   const { data: imp } = await admin.from("import_history").select("id,status").eq("id", body.import_id).single();
   if (!imp || imp.status === "imported") return json({ error: "invalid_import" }, 400);
@@ -129,7 +133,7 @@ Deno.serve(async (req) => {
         if (bErr) throw new Error(bErr.message);
       }
 
-      const password = tempPassword();
+      const password = shared ?? tempPassword();
       const { data: created, error: aErr } = await admin.auth.admin.createUser({
         email: `${code.toLowerCase()}@${LOGIN_DOMAIN}`, password, email_confirm: true,
         user_metadata: { full_name: name },
@@ -153,7 +157,8 @@ Deno.serve(async (req) => {
       });
       if (acErr) throw new Error(acErr.message);
 
-      results.push({ rider_code: code, status: "imported", username: code, temp_password: password });
+      // a shared password is already known to the admin: don't echo it back
+      results.push({ rider_code: code, status: "imported", username: code, temp_password: shared ? "" : password });
     } catch (e) {
       // roll back this row so nothing half-created remains
       if (userId) await admin.auth.admin.deleteUser(userId);
@@ -172,7 +177,7 @@ Deno.serve(async (req) => {
   }).eq("id", body.import_id);
   await admin.from("audit_logs").insert({
     user_id: callerId, action: "data_import", table_name: "riders", record_id: body.import_id,
-    details: { imported: count("imported"), skipped: count("skipped"), failed: count("failed"), activate },
+    details: { imported: count("imported"), skipped: count("skipped"), failed: count("failed"), activate, password_mode: shared ? "shared" : "random" },
   });
 
   return json({ results });

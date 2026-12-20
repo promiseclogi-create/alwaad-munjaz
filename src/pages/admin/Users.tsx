@@ -24,6 +24,7 @@ export default function Users() {
   const [creating, setCreating] = useState(false);
   const [resetFor, setResetFor] = useState<Profile | null>(null);
   const [permsFor, setPermsFor] = useState<Profile | null>(null);
+  const [bulkPw, setBulkPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const qc = useQueryClient();
 
@@ -68,7 +69,10 @@ export default function Users() {
   return (
     <>
       <PageHeader title={t('users.title')} subtitle={t('users.subtitle')}
-        actions={can('users', 'create') && <Button icon={<UserPlus className="size-4" />} onClick={() => setCreating(true)}>{t('users.newUser')}</Button>} />
+        actions={<>
+          {me?.is_super_admin && <Button variant="secondary" icon={<KeyRound className="size-4" />} onClick={() => setBulkPw(true)}>{t('users.bulkRiderPw')}</Button>}
+          {can('users', 'create') && <Button icon={<UserPlus className="size-4" />} onClick={() => setCreating(true)}>{t('users.newUser')}</Button>}
+        </>} />
       {error && <div className="mb-4"><Alert>{error}</Alert></div>}
       <div className="card">
         <div className="flex flex-wrap gap-3 p-4 border-b border-line">
@@ -132,6 +136,7 @@ export default function Users() {
       </div>
       {creating && <CreateUserModal onClose={() => setCreating(false)} />}
       {resetFor && <ResetPasswordModal user={resetFor} onClose={() => setResetFor(null)} />}
+      {bulkPw && <BulkRiderPasswordModal onClose={() => setBulkPw(false)} />}
       {permsFor && <UserPermissionsModal user={permsFor} onClose={() => setPermsFor(null)} />}
     </>
   );
@@ -215,6 +220,34 @@ function ResetPasswordModal({ user, onClose }: { user: Profile; onClose: () => v
       {done ? <Alert tone="success">{t('common.saved')}</Alert> : (
         <form id="reset-pw" onSubmit={submit} className="space-y-4">
           <Field label={t('users.tempPassword')} hint={t('users.tempPasswordHint')}>
+            <input className="input" dir="ltr" type="password" autoComplete="new-password" minLength={8} required value={pw} onChange={(e) => setPw(e.target.value)} />
+          </Field>
+          {error && <Alert>{error}</Alert>}
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+function BulkRiderPasswordModal({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ updated: number; failed: number } | null>(null);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setError(null);
+    try { setDone(await adminUsers<{ updated: number; failed: number }>({ action: 'reset_unused_rider_passwords', password: pw })); setPw(''); }
+    catch (err) { setError(t(`users.errors.${(err as Error).message}`, { defaultValue: (err as Error).message })); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Modal open onClose={onClose} title={t('users.bulkRiderPw')}
+      footer={<><Button variant="secondary" onClick={onClose}>{t('common.close')}</Button>{!done && <Button type="submit" form="bulk-pw" loading={busy}>{t('common.save')}</Button>}</>}>
+      {done ? <Alert tone="success">{t('users.bulkRiderPwDone', { count: done.updated })}</Alert> : (
+        <form id="bulk-pw" onSubmit={submit} className="space-y-4">
+          <p className="text-sm text-ink-2">{t('users.bulkRiderPwHint')}</p>
+          <Field label={t('users.tempPassword')}>
             <input className="input" dir="ltr" type="password" autoComplete="new-password" minLength={8} required value={pw} onChange={(e) => setPw(e.target.value)} />
           </Field>
           {error && <Alert>{error}</Alert>}

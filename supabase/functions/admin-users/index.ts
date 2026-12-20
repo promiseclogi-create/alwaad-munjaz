@@ -7,6 +7,9 @@
 //                     account_type, role_id?, account_code?, is_admin? }
 //   reset_password  { user_id, password }   -> user must change it at next login
 //   set_status      { user_id, status: 'active' | 'inactive' }
+//   reset_unused_rider_passwords { password }
+//                   -> sets one first-login password for every rider who has
+//                      never signed in (super admin only); they must change it
 //
 // Every call is authorised with the CALLER's JWT against has_permission(),
 // so the database permission model stays the single source of truth.
@@ -143,6 +146,24 @@ Deno.serve(async (req) => {
         await admin.from("profiles").update({ status }).eq("id", userId);
         await audit(status === "inactive" ? "account_deactivated" : "account_activated", userId, {});
         return json({ ok: true });
+      }
+
+      case "reset_unused_rider_passwords": {
+        if (!(await isSuper())) return json({ error: "forbidden" }, 403);
+        if (!validPassword(body.password)) return json({ error: "weak_password" }, 400);
+        const { data: targets, error: tErr } = await admin.from("profiles").select("id")
+          .eq("account_type", "rider").is("last_login_at", null).eq("status", "active");
+        if (tErr) return json({ error: "server_error" }, 500);
+        let updated = 0;
+        const failed: string[] = [];
+        for (const t of targets ?? []) {
+          const { error } = await admin.auth.admin.updateUserById(t.id, { password: body.password as string });
+          if (error) { failed.push(t.id); continue; }
+          await admin.from("profiles").update({ must_reset_password: true }).eq("id", t.id);
+          updated++;
+        }
+        await audit("bulk_password_reset", null, { scope: "riders_never_signed_in", updated, failed: failed.length });
+        return json({ updated, failed: failed.length });
       }
 
       default:

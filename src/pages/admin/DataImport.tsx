@@ -47,6 +47,8 @@ export default function DataImport() {
   const [mapping, setMapping] = useState<Mapping>({});
   const [existing, setExisting] = useState<Set<string>>(new Set());
   const [activate, setActivate] = useState(true);
+  const [pwMode, setPwMode] = useState<'shared' | 'random'>('shared');
+  const [sharedPw, setSharedPw] = useState('');
   const [filter, setFilter] = useState<'all' | 'errors' | 'warnings'>('all');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -105,7 +107,7 @@ export default function DataImport() {
 
       const payload = rows.filter((r) => !r.errors.length).map((r) => r.row);
       const { data, error: fnErr } = await supabase.functions.invoke('import-riders', {
-        body: { import_id: imp.id, activate, rows: payload },
+        body: { import_id: imp.id, activate, rows: payload, ...(pwMode === 'shared' ? { shared_password: sharedPw } : {}) },
       });
       if (fnErr) {
         let code = fnErr.message;
@@ -127,8 +129,9 @@ export default function DataImport() {
   const downloadCredentials = () => {
     if (!results) return;
     const nameOf = new Map(rows.map((r) => [r.row.rider_code, [r.row.full_name, r.row.full_name_ar]]));
-    const lines = results.filter((r) => r.status === 'imported').map((r) => [r.rider_code, nameOf.get(r.rider_code)?.[0] ?? '', nameOf.get(r.rider_code)?.[1] ?? '', r.username ?? '', r.temp_password ?? '']);
-    downloadText(`rider-logins-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(['Rider ID', 'English Name', 'Arabic Name', 'Username', 'Temporary Password'], lines));
+    const withPw = results.some((r) => r.temp_password);
+    const lines = results.filter((r) => r.status === 'imported').map((r) => [r.rider_code, nameOf.get(r.rider_code)?.[0] ?? '', nameOf.get(r.rider_code)?.[1] ?? '', r.username ?? '', ...(withPw ? [r.temp_password ?? ''] : [])]);
+    downloadText(`rider-logins-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(['Rider ID', 'English Name', 'Arabic Name', 'Username', ...(withPw ? ['Temporary Password'] : [])], lines));
     setDownloaded(true);
   };
 
@@ -228,11 +231,27 @@ export default function DataImport() {
                 <input type="checkbox" className="size-4 accent-brand-600" checked={activate} onChange={(e) => setActivate(e.target.checked)} />
                 {t('import.activateNow')}
               </label>
+              <fieldset className="space-y-2 pt-1">
+                <legend className="text-sm font-medium mb-1">{t('import.pwMode')}</legend>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="radio" name="pwmode" className="accent-brand-600" checked={pwMode === 'shared'} onChange={() => setPwMode('shared')} />
+                  {t('import.pwShared')}
+                </label>
+                {pwMode === 'shared' && (
+                  <input className="input max-w-xs" dir="ltr" type="password" autoComplete="new-password" minLength={8}
+                    placeholder={t('import.pwSharedPlaceholder')} value={sharedPw} onChange={(e) => setSharedPw(e.target.value)} />
+                )}
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="radio" name="pwmode" className="accent-brand-600" checked={pwMode === 'random'} onChange={() => setPwMode('random')} />
+                  {t('import.pwRandom')}
+                </label>
+                <p className="text-xs text-ink-3">{t('import.pwHint')}</p>
+              </fieldset>
               <p className="text-xs text-ink-2 max-w-xl">{t('import.confirmHint', { count: sum.ready })}</p>
               {missingRequired.length > 0 && <p className="text-xs text-danger">{t('import.mapRequired')}</p>}
               {!canRun && <p className="text-xs text-danger">{t('import.noPermission')}</p>}
             </div>
-            <Button loading={busy} disabled={!canRun || missingRequired.length > 0 || sum.ready === 0} onClick={() => void runImport()}>
+            <Button loading={busy} disabled={!canRun || missingRequired.length > 0 || sum.ready === 0 || (pwMode === 'shared' && sharedPw.length < 8)} onClick={() => void runImport()}>
               {t('import.confirm', { count: sum.ready })}
             </Button>
           </div>
@@ -253,7 +272,7 @@ export default function DataImport() {
           </div>
           {results.some((r) => r.status === 'imported') && (
             <div className="mb-5">
-              <Alert tone="warning">{t('import.credentialsWarning')}</Alert>
+              <Alert tone="warning">{results.some((r) => r.temp_password) ? t('import.credentialsWarning') : t('import.sharedDone')}</Alert>
               <div className="mt-3 flex gap-2">
                 <Button icon={<Download className="size-4" />} onClick={downloadCredentials}>{t('import.downloadCredentials')}</Button>
                 {downloaded && <Badge tone="success">{t('common.saved')}</Badge>}
@@ -267,7 +286,7 @@ export default function DataImport() {
               ))}
             </ul>
           )}
-          <Button variant="secondary" onClick={() => { if (!downloaded && results.some((r) => r.status === 'imported') && !window.confirm(t('import.leaveWithoutDownload'))) return; reset(); }}>{t('import.newImport')}</Button>
+          <Button variant="secondary" onClick={() => { if (!downloaded && results.some((r) => r.temp_password) && !window.confirm(t('import.leaveWithoutDownload'))) return; reset(); }}>{t('import.newImport')}</Button>
         </div>
       )}
 
