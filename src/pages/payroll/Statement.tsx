@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { BadgeCheck, CheckCircle2, Clock, PenLine, Printer } from 'lucide-react';
+import { BadgeCheck, CheckCircle2, Clock, Download, PenLine, Printer } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { Alert, Badge, Button, Logo, Spinner } from '../../components/ui';
 import SignaturePad from '../../components/SignaturePad';
@@ -49,6 +49,8 @@ export default function Statement({ lineId, signAs, onSigned }: { lineId: string
   const [signing, setSigning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
 
   if (st.isLoading) return <div className="p-10 flex justify-center"><Spinner /></div>;
   if (st.error || !st.data) return <Alert>{(st.error as Error)?.message ?? t('common.error')}</Alert>;
@@ -61,6 +63,33 @@ export default function Statement({ lineId, signAs, onSigned }: { lineId: string
   const extra = (a: StatementData['adjustments'][number]) => (a.label && a.label !== a.category && !KNOWN.includes(a.category) ? a.label : null);
   const bonuses = d.adjustments.filter((a) => a.kind === 'bonus');
   const deductions = d.adjustments.filter((a) => a.kind === 'deduction');
+
+  // the statement card as an A4 PDF (rendered as an image, so Arabic text keeps its shape)
+  const downloadPdf = async () => {
+    if (!cardRef.current) return;
+    setPdfBusy(true); setError(null);
+    try {
+      const [{ toCanvas }, { jsPDF }] = await Promise.all([import('html-to-image'), import('jspdf')]);
+      const node = cardRef.current;
+      // always lay the statement out at desktop width, whatever the screen size
+      const W = 720;
+      const clone = node.cloneNode(true) as HTMLDivElement;
+      clone.style.width = `${W}px`; clone.style.position = 'fixed'; clone.style.left = '-10000px'; clone.style.top = '0';
+      document.body.appendChild(clone);
+      let canvas: HTMLCanvasElement;
+      try {
+        canvas = await toCanvas(clone, { pixelRatio: 2, backgroundColor: '#ffffff', width: W, height: clone.offsetHeight,
+          style: { left: '0', position: 'static' }, filter: (n) => !(n instanceof HTMLElement && n.classList.contains('no-print')) });
+      } finally { clone.remove(); }
+      const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+      const pageW = 210; const pageH = 297; const margin = 10;
+      const w = pageW - margin * 2; const h = (canvas.height / canvas.width) * w;
+      const scale = Math.min(1, (pageH - margin * 2) / h);
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', margin + (w - w * scale) / 2, margin, w * scale, h * scale);
+      pdf.save(`salary-statement-${d.rider_code}-${d.month.slice(0, 7)}.pdf`);
+      if (signAs === 'admin') void supabase.rpc('log_export', { p_module: 'payroll', p_details: { statement: d.line_id, format: 'pdf' } });
+    } catch (e) { setError((e as Error).message); } finally { setPdfBusy(false); }
+  };
 
   const save = async (png: string) => {
     setSaving(true); setError(null);
@@ -94,7 +123,7 @@ export default function Statement({ lineId, signAs, onSigned }: { lineId: string
 
   return (
     <div className="print-area max-w-2xl mx-auto">
-      <div className="card overflow-hidden">
+      <div ref={cardRef} className="card overflow-hidden">
         <div className="flex items-center justify-between gap-3 px-5 py-4 bg-sidebar text-sidebar-text">
           <div className="flex items-center gap-3"><Logo onDark className="h-10" /><div className="leading-tight"><div className="font-semibold">{t('app.name')}</div><div className="text-xs text-sidebar-muted">{t('statement.title')}</div></div></div>
           <div className="text-end"><div className="text-xs text-sidebar-muted">{t('statement.month')}</div><div className="font-semibold">{monthLabel(d.month, lang)}</div></div>
@@ -125,7 +154,7 @@ export default function Statement({ lineId, signAs, onSigned }: { lineId: string
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 mt-5">
+          <div className="grid gap-3 grid-cols-2 mt-5">
             {sigBox('rider')}
             {sigBox('admin')}
           </div>
@@ -133,7 +162,10 @@ export default function Statement({ lineId, signAs, onSigned }: { lineId: string
           {error && <div className="mt-3"><Alert>{error}</Alert></div>}
         </div>
       </div>
-      <div className="flex justify-center mt-4 no-print"><Button variant="secondary" icon={<Printer className="size-4" />} onClick={() => window.print()}>{t('statement.print')}</Button></div>
+      <div className="flex flex-wrap justify-center gap-2 mt-4 no-print">
+        <Button loading={pdfBusy} icon={<Download className="size-4" />} onClick={() => void downloadPdf()}>{t('statement.downloadPdf')}</Button>
+        <Button variant="secondary" icon={<Printer className="size-4" />} onClick={() => window.print()}>{t('statement.printOnly')}</Button>
+      </div>
     </div>
   );
 }
