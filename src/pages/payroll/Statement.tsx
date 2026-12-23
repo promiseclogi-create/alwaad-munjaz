@@ -144,13 +144,44 @@ export default function Statement({ lineId, signAs, onSigned }: { lineId: string
             {d.transfer_status === 'transferred' && d.transferred_at && <div className="text-xs text-ink-2 mt-2">{t('statement.transferredOn')} <span dir="ltr">{dateTime(d.transferred_at, lang)}</span>{d.transfer_note && <> · {d.transfer_note}</>}</div>}
           </div>
 
-          <div className="mt-5 divide-y divide-line">
-            <Row label={t('statement.orders')} text={d.orders.toLocaleString('en')} />
-            <Row label={t('statement.base')} sub={[sys, d.uses_distance && band ? `${band}${d.avg_distance_km != null ? ` (${d.avg_distance_km} ${t('statement.km')})` : ''}` : null].filter(Boolean).join(' · ')} value={d.base_amount} />
-            {bonuses.map((a, i) => <Row key={`b${i}`} label={catName(a.category, a.label)} sub={extra(a)} value={Number(a.amount)} sign="+" />)}
-            {deductions.map((a, i) => <Row key={`d${i}`} label={catName(a.category, a.label)} sub={a.waived ? t('statement.companyPays') : extra(a)} value={Number(a.amount)} sign="−" muted={a.waived} />)}
-            <div className="flex items-center justify-between gap-4 py-3 font-bold text-lg">
-              <span>{t('statement.net')}</span><span className="tabular-nums" dir="ltr">{money(d.net_amount)}</span>
+          <div className="mt-5 space-y-3">
+            <div className="rounded-xl bg-surface-muted px-4 py-3 flex items-center justify-between gap-4">
+              <span className="font-medium">{t('statement.orders')}</span>
+              <span className="text-xl font-bold tabular-nums" dir="ltr">{d.orders.toLocaleString('en')}</span>
+            </div>
+
+            <div className="rounded-xl bg-sky-50 border border-sky-200 px-4 py-4 flex items-center justify-between gap-4">
+              <div>
+                <div className="text-lg font-bold">{t('statement.base')}</div>
+                <div className="text-xs text-ink-2">{[sys, d.uses_distance && band ? `${band}${d.avg_distance_km != null ? ` (${d.avg_distance_km} ${t('statement.km')})` : ''}` : null].filter(Boolean).join(' · ')}</div>
+              </div>
+              <div className="text-2xl font-bold tabular-nums text-sky-900" dir="ltr">{money(d.base_amount)}</div>
+            </div>
+
+            {bonuses.length > 0 && (
+              <div className="rounded-xl bg-success-soft border border-success/30 px-4 py-2">
+                <div className="text-sm font-bold text-success pt-1">{t('statement.additionsTitle')}</div>
+                <div className="divide-y divide-success/20">
+                  {bonuses.map((a, i) => <Row key={`b${i}`} label={catName(a.category, a.label)} sub={extra(a)} value={Number(a.amount)} sign="+" />)}
+                </div>
+              </div>
+            )}
+
+            {deductions.length > 0 && (
+              <div className="rounded-xl bg-danger-soft border border-danger/30 px-4 py-2">
+                <div className="text-sm font-bold text-danger pt-1">{t('statement.deductionsTitle')}</div>
+                <div className="divide-y divide-danger/20">
+                  {deductions.map((a, i) => <Row key={`d${i}`} label={catName(a.category, a.label)} sub={a.waived ? t('statement.companyPays') : extra(a)} value={Number(a.amount)} sign="−" muted={a.waived} />)}
+                </div>
+                <div className="flex items-center justify-between gap-4 py-2 border-t-2 border-danger/40 font-bold text-danger">
+                  <span>{t('statement.totalDeductions')}</span><span className="tabular-nums text-lg" dir="ltr">−{money(d.deductions)}</span>
+                </div>
+              </div>
+            )}
+
+            <div className="rounded-xl bg-brand-600 text-white px-4 py-4 flex items-center justify-between gap-4">
+              <span className="text-lg font-bold">{t('statement.net')}</span>
+              <span className="text-3xl font-bold tabular-nums" dir="ltr">{money(d.net_amount)} <span className="text-base font-semibold">{t('statement.sar')}</span></span>
             </div>
           </div>
 

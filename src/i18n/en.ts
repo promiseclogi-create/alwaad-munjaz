@@ -162,7 +162,7 @@ const en = {
     result: { inserted: 'New days added', filled: 'Days completed or updated', skipped: 'Left unchanged', conflictsNote: '{{count}} rows had different numbers from what is saved and were not changed. Re-import the file and tick "Replace" if the new file is the correct one.' },
   },
   statement: {
-    downloadPdf: 'Download PDF', printOnly: 'Print', km: 'km', title: 'Salary statement', month: 'Month', rider: 'Rider', net: 'Net salary', sar: 'SAR', orders: 'Orders this month', base: 'Basic salary',
+    additionsTitle: 'Additions', deductionsTitle: 'Deductions', totalDeductions: 'Total deductions', downloadPdf: 'Download PDF', printOnly: 'Print', km: 'km', title: 'Salary statement', month: 'Month', rider: 'Rider', net: 'Net salary', sar: 'SAR', orders: 'Orders this month', base: 'Basic salary',
     companyPays: 'Not charged: the company pays', verified: 'Verified', notSigned: 'Not signed yet', print: 'Print / save as PDF', back: 'All my statements',
     transferredOn: 'Transferred on',
     transfer: { transferred: 'Transferred', not_transferred: 'Not transferred yet' },

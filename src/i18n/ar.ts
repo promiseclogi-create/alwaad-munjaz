@@ -163,7 +163,7 @@ const ar: Dict = {
     result: { inserted: 'أيام جديدة أضيفت', filled: 'أيام اكتملت أو تحدثت', skipped: 'بقيت دون تغيير', conflictsNote: '{{count}} صف أرقامه مختلفة عن المحفوظ ولم يتم تغييره. أعد استيراد الملف وفعّل "استبدال" إذا كان الملف الجديد هو الصحيح.' },
   },
   statement: {
-    downloadPdf: 'تحميل PDF', printOnly: 'طباعة', km: 'كم', title: 'كشف الراتب', month: 'الشهر', rider: 'المندوب', net: 'صافي الراتب', sar: 'ريال', orders: 'طلبات هذا الشهر', base: 'الراتب الأساسي',
+    additionsTitle: 'الإضافات', deductionsTitle: 'الخصومات', totalDeductions: 'إجمالي الخصومات', downloadPdf: 'تحميل PDF', printOnly: 'طباعة', km: 'كم', title: 'كشف الراتب', month: 'الشهر', rider: 'المندوب', net: 'صافي الراتب', sar: 'ريال', orders: 'طلبات هذا الشهر', base: 'الراتب الأساسي',
     companyPays: 'لا يُخصم: على حساب الشركة', verified: 'معتمد', notSigned: 'لم يتم التوقيع بعد', print: 'طباعة / حفظ PDF', back: 'كل كشوفاتي',
     transferredOn: 'تم التحويل في',
     transfer: { transferred: 'تم التحويل', not_transferred: 'لم يتم التحويل بعد' },
