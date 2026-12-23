@@ -48,7 +48,7 @@ export default function MySalary() {
               </div>
               <div className="text-end">
                 <div className="text-xs text-ink-2">{t('statement.net')}</div>
-                <div className={clsx('text-lg font-bold tabular-nums')} dir="ltr">{money(s.net_amount)}</div>
+                <div className={clsx('text-lg font-bold tabular-nums', s.net_amount < 0 ? 'text-danger' : 'text-success')} dir="ltr">{money(s.net_amount)}</div>
               </div>
               <ChevronLeft className="size-5 text-ink-3 ltr:rotate-180" />
             </button>

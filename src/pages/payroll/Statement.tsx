@@ -138,11 +138,7 @@ export default function Statement({ lineId, signAs, onSigned }: { lineId: string
             </div>
           </div>
 
-          <div className="mt-5 rounded-2xl bg-brand-50 border border-brand-100 p-5 text-center">
-            <div className="text-sm text-ink-2">{t('statement.net')}</div>
-            <div className="text-4xl font-bold text-brand-700 tabular-nums mt-1" dir="ltr">{money(d.net_amount)} <span className="text-lg font-semibold">{t('statement.sar')}</span></div>
-            {d.transfer_status === 'transferred' && d.transferred_at && <div className="text-xs text-ink-2 mt-2">{t('statement.transferredOn')} <span dir="ltr">{dateTime(d.transferred_at, lang)}</span>{d.transfer_note && <> · {d.transfer_note}</>}</div>}
-          </div>
+          {d.transfer_status === 'transferred' && d.transferred_at && <div className="text-xs text-ink-2 mt-3">{t('statement.transferredOn')} <span dir="ltr">{dateTime(d.transferred_at, lang)}</span>{d.transfer_note && <> · {d.transfer_note}</>}</div>}
 
           <div className="mt-5 space-y-3">
             <div className="rounded-xl bg-surface-muted px-4 py-3 flex items-center justify-between gap-4">
@@ -179,9 +175,9 @@ export default function Statement({ lineId, signAs, onSigned }: { lineId: string
               </div>
             )}
 
-            <div className="rounded-xl bg-brand-600 text-white px-4 py-4 flex items-center justify-between gap-4">
-              <span className="text-lg font-bold">{t('statement.net')}</span>
-              <span className="text-3xl font-bold tabular-nums" dir="ltr">{money(d.net_amount)} <span className="text-base font-semibold">{t('statement.sar')}</span></span>
+            <div className={clsx('-mx-5 px-5 py-5 flex items-center justify-between gap-4 text-white', d.net_amount < 0 ? 'bg-danger' : 'bg-success')}>
+              <span className="text-xl font-bold">{t('statement.net')}</span>
+              <span className="text-4xl font-bold tabular-nums" dir="ltr">{money(d.net_amount)} <span className="text-lg font-semibold">{t('statement.sar')}</span></span>
             </div>
           </div>
 
