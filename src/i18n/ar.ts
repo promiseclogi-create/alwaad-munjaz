@@ -163,7 +163,7 @@ const ar: Dict = {
     result: { inserted: 'أيام جديدة أضيفت', filled: 'أيام اكتملت أو تحدثت', skipped: 'بقيت دون تغيير', conflictsNote: '{{count}} صف أرقامه مختلفة عن المحفوظ ولم يتم تغييره. أعد استيراد الملف وفعّل "استبدال" إذا كان الملف الجديد هو الصحيح.' },
   },
   statement: {
-    additionsTitle: 'الإضافات', deductionsTitle: 'الخصومات', totalDeductions: 'إجمالي الخصومات', downloadPdf: 'تحميل PDF', printOnly: 'طباعة', km: 'كم', title: 'كشف الراتب', month: 'الشهر', rider: 'المندوب', net: 'صافي الراتب', sar: 'ريال', orders: 'طلبات هذا الشهر', base: 'الراتب الأساسي',
+    draft: 'مسودة: غير معتمد بعد', additionsTitle: 'الإضافات', deductionsTitle: 'الخصومات', totalDeductions: 'إجمالي الخصومات', downloadPdf: 'تحميل PDF', printOnly: 'طباعة', km: 'كم', title: 'كشف الراتب', month: 'الشهر', rider: 'المندوب', net: 'صافي الراتب', sar: 'ريال', orders: 'طلبات هذا الشهر', base: 'الراتب الأساسي',
     companyPays: 'لا يُخصم: على حساب الشركة', verified: 'معتمد', notSigned: 'لم يتم التوقيع بعد', print: 'طباعة / حفظ PDF', back: 'كل كشوفاتي',
     transferredOn: 'تم التحويل في',
     transfer: { transferred: 'تم التحويل', not_transferred: 'لم يتم التحويل بعد' },
@@ -175,7 +175,7 @@ const ar: Dict = {
     none: 'لا توجد كشوفات رواتب بعد', noneBody: 'يظهر كشفك هنا بعد أن تعتمد الإدارة راتبك للشهر.',
     pleaseSign: 'يرجى التوقيع',
     admin: {
-      col: 'الكشف', open: 'فتح الكشف', released: 'معتمد للمندوب', notReleased: 'غير معتمد',
+      preview: 'معاينة', previewHint: 'معاينة فقط، والمندوب لا يرى هذا الكشف. بعد اعتماد الشهر يمكنك اعتماده للمندوب والتوقيع عليه وتسجيل التحويل.', col: 'الكشف', open: 'فتح الكشف', released: 'معتمد للمندوب', notReleased: 'غير معتمد',
       releaseAll: 'اعتماد {{count}} كشف', releasedAll: 'تم اعتماد {{count}} كشف، ويمكن للمناديب رؤيتها الآن.',
       transferAll: 'تحديد {{count}} كتم التحويل', transferredAll: 'تم تحديد {{count}} مندوب كتم التحويل.',
       hiddenHint: '{{count}} مندوب لا يستطيع رؤية كشفه بعد. اعتمد الكشوفات عندما تكون جاهزة.',

@@ -262,7 +262,7 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
               <thead className="sticky top-0 z-10"><tr>
                 <th className="th">{t('dash.table.riderId')}</th><th className="th">{t('dash.table.name')}</th><th className="th">{t('payroll.system')}</th>
                 <th className="th">{t('payroll.avgKm')}</th><th className="th">{t('payroll.orders')}</th><th className="th">{t('payroll.base')}</th>
-                <th className="th">{t('payroll.additions')}</th><th className="th">{t('payroll.deductions')}</th><th className="th">{t('payroll.net')}</th>{locked && <th className="th">{t('statement.admin.col')}</th>}<th className="th">{t('payroll.notes')}</th>
+                <th className="th">{t('payroll.additions')}</th><th className="th">{t('payroll.deductions')}</th><th className="th">{t('payroll.net')}</th><th className="th">{t('statement.admin.col')}</th><th className="th">{t('payroll.notes')}</th>
               </tr></thead>
               <tbody>
                 {rows.map((l) => {
@@ -288,11 +288,12 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
                       <td className="td"><button type="button" className="tabular-nums underline decoration-dotted text-success" onClick={() => setAdjFor(l)}>{money(l.additions)}</button></td>
                       <td className="td"><button type="button" className="tabular-nums underline decoration-dotted text-danger" onClick={() => setAdjFor(l)}>{money(l.deductions)}</button></td>
                       <td className="td tabular-nums font-semibold">{l.base_amount === null ? <span className="text-ink-3" title={t('payroll.netPending')}>—</span> : money(l.net_amount)}</td>
-                      {locked && (() => { const f = flags.data?.get(l.id); return (
+                      {(() => { const f = flags.data?.get(l.id); return (
                         <td className="td">
                           <button type="button" onClick={() => setStmtFor(l)} className="flex flex-wrap items-center gap-1 text-start" title={t('statement.admin.open')}>
-                            <Badge tone={l.released_at ? 'success' : 'neutral'}>{l.released_at ? t('statement.admin.released') : t('statement.admin.notReleased')}</Badge>
-                            <Badge tone={l.transfer_status === 'transferred' ? 'success' : 'warning'}>{t(`statement.transfer.${l.transfer_status ?? 'not_transferred'}`)}</Badge>
+                            {locked && <Badge tone={l.released_at ? 'success' : 'neutral'}>{l.released_at ? t('statement.admin.released') : t('statement.admin.notReleased')}</Badge>}
+                            {locked && <Badge tone={l.transfer_status === 'transferred' ? 'success' : 'warning'}>{t(`statement.transfer.${l.transfer_status ?? 'not_transferred'}`)}</Badge>}
+                            {!locked && <span className="text-sm text-brand-600 underline">{t('statement.admin.preview')}</span>}
                             <span className={clsx('inline-flex', f?.rider_signed_at ? 'text-success' : 'text-ink-3')} title={t('statement.sig.rider')}><PenLine className="size-4" /></span>
                             <span className={clsx('inline-flex', f?.admin_signed_at ? 'text-success' : 'text-ink-3')} title={t('statement.sig.admin')}><BadgeCheck className="size-4" /></span>
                             <Eye className="size-4 text-brand-600" />
@@ -309,7 +310,7 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
       </div>
       {uploading && <PayrollUploadModal period={period} riders={riders.data ?? []} lines={lines.data ?? []} onClose={() => setUploading(false)}
         onDone={async (msg) => { setUploading(false); await refresh(); if (canCalc) await calculate(); setInfo(msg); }} />}
-      {stmtFor && <StatementModal line={lines.data?.find((l) => l.id === stmtFor.id) ?? stmtFor} onClose={() => setStmtFor(null)} onChanged={refresh} />}
+      {stmtFor && <StatementModal locked={locked} line={lines.data?.find((l) => l.id === stmtFor.id) ?? stmtFor} onClose={() => setStmtFor(null)} onChanged={refresh} />}
       {adjFor && <AdjustmentsModal line={adjFor} rider={riderOf(adjFor.rider_id)} system={sysOf(adjFor.system_id)} editable={canEditLine} onClose={() => setAdjFor(null)} onChanged={refresh} />}
     </>
   );
@@ -430,7 +431,7 @@ function PayrollUploadModal({ period, riders, lines, onClose, onDone }: { period
   );
 }
 
-function StatementModal({ line, onClose, onChanged }: { line: Line; onClose: () => void; onChanged: () => Promise<unknown> }) {
+function StatementModal({ line, locked, onClose, onChanged }: { line: Line; locked: boolean; onClose: () => void; onChanged: () => Promise<unknown> }) {
   const { t } = useTranslation();
   const { can } = useAuth();
   const qc = useQueryClient();
@@ -447,7 +448,8 @@ function StatementModal({ line, onClose, onChanged }: { line: Line; onClose: () 
   const transferred = line.transfer_status === 'transferred';
   return (
     <Modal open wide onClose={onClose} title={t('statement.title')} footer={<Button variant="secondary" onClick={onClose}>{t('common.close')}</Button>}>
-      <div className="no-print grid gap-3 sm:grid-cols-2 mb-5">
+      {!locked && <div className="no-print mb-4"><Alert tone="info">{t('statement.admin.previewHint')}</Alert></div>}
+      {locked && <div className="no-print grid gap-3 sm:grid-cols-2 mb-5">
         <div className="rounded-xl border border-line p-3">
           <div className="text-sm font-semibold mb-1 flex items-center gap-1.5"><FileText className="size-4" />{t('statement.admin.visibility')}</div>
           <p className="text-xs text-ink-2 mb-2">{line.released_at ? t('statement.admin.releasedHint') : t('statement.admin.notReleasedHint')}</p>
@@ -468,9 +470,9 @@ function StatementModal({ line, onClose, onChanged }: { line: Line; onClose: () 
             </div>
           )}
         </div>
-      </div>
+      </div>}
       {error && <div className="mb-3"><Alert>{error}</Alert></div>}
-      <Statement lineId={line.id} signAs={can('payroll', 'approve') ? 'admin' : null} onSigned={() => void onChanged()} />
+      <Statement lineId={line.id} signAs={locked && can('payroll', 'approve') ? 'admin' : null} onSigned={() => void onChanged()} />
     </Modal>
   );
 }

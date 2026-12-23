@@ -162,7 +162,7 @@ const en = {
     result: { inserted: 'New days added', filled: 'Days completed or updated', skipped: 'Left unchanged', conflictsNote: '{{count}} rows had different numbers from what is saved and were not changed. Re-import the file and tick "Replace" if the new file is the correct one.' },
   },
   statement: {
-    additionsTitle: 'Additions', deductionsTitle: 'Deductions', totalDeductions: 'Total deductions', downloadPdf: 'Download PDF', printOnly: 'Print', km: 'km', title: 'Salary statement', month: 'Month', rider: 'Rider', net: 'Net salary', sar: 'SAR', orders: 'Orders this month', base: 'Basic salary',
+    draft: 'Draft: not approved yet', additionsTitle: 'Additions', deductionsTitle: 'Deductions', totalDeductions: 'Total deductions', downloadPdf: 'Download PDF', printOnly: 'Print', km: 'km', title: 'Salary statement', month: 'Month', rider: 'Rider', net: 'Net salary', sar: 'SAR', orders: 'Orders this month', base: 'Basic salary',
     companyPays: 'Not charged: the company pays', verified: 'Verified', notSigned: 'Not signed yet', print: 'Print / save as PDF', back: 'All my statements',
     transferredOn: 'Transferred on',
     transfer: { transferred: 'Transferred', not_transferred: 'Not transferred yet' },
@@ -174,7 +174,7 @@ const en = {
     none: 'No salary statements yet', noneBody: 'Your statement appears here once management finalizes your salary for the month.',
     pleaseSign: 'Please sign',
     admin: {
-      col: 'Statement', open: 'Open statement', released: 'Finalized', notReleased: 'Not finalized',
+      preview: 'Preview', previewHint: 'Preview only. The rider cannot see this statement. After you approve the month you can finalize it for the rider, sign it and record the transfer.', col: 'Statement', open: 'Open statement', released: 'Finalized', notReleased: 'Not finalized',
       releaseAll: 'Finalize {{count}} statements', releasedAll: '{{count}} statements finalized. The riders can see them now.',
       transferAll: 'Mark {{count}} as transferred', transferredAll: '{{count}} riders marked as transferred.',
       hiddenHint: '{{count}} riders cannot see their statement yet. Finalize them when ready.',
