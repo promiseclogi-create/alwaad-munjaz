@@ -287,7 +287,7 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
                       <td className="td tabular-nums">{money(l.base_amount)}</td>
                       <td className="td"><button type="button" className="tabular-nums underline decoration-dotted text-success" onClick={() => setAdjFor(l)}>{money(l.additions)}</button></td>
                       <td className="td"><button type="button" className="tabular-nums underline decoration-dotted text-danger" onClick={() => setAdjFor(l)}>{money(l.deductions)}</button></td>
-                      <td className="td tabular-nums font-semibold">{money(l.net_amount)}</td>
+                      <td className="td tabular-nums font-semibold">{l.base_amount === null ? <span className="text-ink-3" title={t('payroll.netPending')}>—</span> : money(l.net_amount)}</td>
                       {locked && (() => { const f = flags.data?.get(l.id); return (
                         <td className="td">
                           <button type="button" onClick={() => setStmtFor(l)} className="flex flex-wrap items-center gap-1 text-start" title={t('statement.admin.open')}>
@@ -344,8 +344,9 @@ function PayrollUploadModal({ period, riders, lines, onClose, onDone }: { period
       const idByCode = new Map(riders.map((r) => [r.rider_code, r.id]));
       const lineByRider = new Map(lines.map((l) => [l.rider_id, l.id]));
       const hasOrders = plan.some((p) => p.role === 'orders');
+      const hasDist = plan.some((p) => p.role === 'distance');
       // 1) make sure every rider in the file has a line, and store the uploaded orders
-      const upserts = ok.map((r) => ({ period_id: period.id, rider_id: idByCode.get(r.rider_code)!, ...(hasOrders ? { orders_override: r.orders } : {}) }));
+      const upserts = ok.map((r) => ({ period_id: period.id, rider_id: idByCode.get(r.rider_code)!, ...(hasOrders ? { orders_override: r.orders } : {}), ...(hasDist && r.distance !== null ? { avg_distance_km: r.distance } : {}) }));
       for (let i = 0; i < upserts.length; i += 500) {
         const { data, error } = await supabase.from('payroll_lines').upsert(upserts.slice(i, i + 500), { onConflict: 'period_id,rider_id' }).select('id,rider_id');
         if (error) throw error;
@@ -387,7 +388,7 @@ function PayrollUploadModal({ period, riders, lines, onClose, onDone }: { period
               <div key={p.index} className="flex items-center gap-2 rounded-lg border border-line p-2">
                 <span className="text-sm font-medium flex-1 truncate" title={p.header}>{p.header || `#${p.index + 1}`}</span>
                 <select className="input h-8 w-36" value={p.role} onChange={(e) => setRole(p.index, e.target.value as ColRole)}>
-                  {(['ignore', 'rider', 'orders', 'bonus', 'deduction'] as const).map((r) => <option key={r} value={r}>{t(`payroll.upload.role.${r}`)}</option>)}
+                  {(['ignore', 'rider', 'orders', 'distance', 'bonus', 'deduction'] as const).map((r) => <option key={r} value={r}>{t(`payroll.upload.role.${r}`)}</option>)}
                 </select>
                 {p.role === 'deduction' && (
                   <select className="input h-8 w-36" value={p.category === 'car_rent' || p.category === 'fuel' ? p.category : 'other'}
@@ -400,6 +401,23 @@ function PayrollUploadModal({ period, riders, lines, onClose, onDone }: { period
           </div>
           {!hasRider && <p className="text-xs text-danger mt-2">{t('payroll.upload.needRider')}</p>}
           <p className="text-sm mt-4">{t('payroll.upload.summary', { ok: ok.length, bad: rows.length - ok.length })}</p>
+          {ok.length > 0 && (
+            <div className="mt-3 overflow-x-auto rounded-lg border border-line">
+              <div className="text-xs text-ink-2 px-3 pt-2">{t('payroll.upload.previewTitle')}</div>
+              <table className="w-full text-sm">
+                <thead><tr><th className="th">{t('dash.table.riderId')}</th><th className="th">{t('payroll.orders')}</th><th className="th">{t('payroll.avgKm')}</th><th className="th">{t('payroll.additions')}</th><th className="th">{t('payroll.deductions')}</th></tr></thead>
+                <tbody>
+                  {ok.slice(0, 6).map((r) => {
+                    const add = r.adjustments.filter((a) => a.kind === 'bonus').reduce((x, a) => x + a.amount, 0);
+                    const ded = r.adjustments.filter((a) => a.kind === 'deduction').reduce((x, a) => x + a.amount, 0);
+                    return <tr key={r.line}><td className="td tabular-nums" dir="ltr">{r.rider_code}</td><td className="td tabular-nums">{r.orders ?? '—'}</td><td className="td tabular-nums">{r.distance ?? '—'}</td>
+                      <td className="td tabular-nums text-success">{money(add)}</td><td className="td tabular-nums text-danger">{money(ded)}</td></tr>;
+                  })}
+                </tbody>
+              </table>
+              <div className="text-xs text-ink-3 px-3 pb-2">{t('payroll.upload.previewHint')}</div>
+            </div>
+          )}
           {rows.some((r) => r.errors.length) && (
             <ul className="text-xs text-danger mt-1 max-h-24 overflow-auto">
               {rows.filter((r) => r.errors.length).slice(0, 30).map((r) => <li key={r.line}>#{r.line} {r.rider_code}: {r.errors.map((e) => t(`payroll.upload.err.${e}`)).join(', ')}</li>)}

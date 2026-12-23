@@ -22,4 +22,13 @@ describe('payroll file', () => {
     expect(rows[2].errors).toEqual(['unknown_rider']);
     expect(rows[3].errors).toEqual(['duplicate_rider']);
   });
+  it('keeps identifiers, totals and names out of the money', () => {
+    const h = ['Rider Name', 'Rider Id', 'Iqama', 'Phone', 'Completed Orders', 'Average distance (km)', 'Base salary', 'Net salary', 'Bonus', 'Car rent', 'Fuel'];
+    const b = [['A', 1001, 2412345678, 501234567, 400, 5.4, 3200, 2400, 100, 800, 100]];
+    const pl = planColumns(h, b);
+    expect(pl.map((p) => p.role)).toEqual(['ignore', 'rider', 'ignore', 'ignore', 'orders', 'distance', 'ignore', 'ignore', 'bonus', 'deduction', 'deduction']);
+    const [row] = readPayrollFile(b, pl, new Set(['1001']));
+    expect(row).toMatchObject({ rider_code: '1001', orders: 400, distance: 5.4, errors: [] });
+    expect(row.adjustments.map((a) => a.amount)).toEqual([100, 800, 100]);
+  });
 });
