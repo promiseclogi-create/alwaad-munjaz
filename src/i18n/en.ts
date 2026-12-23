@@ -104,6 +104,21 @@ const en = {
     errors: { weak_password: 'The password must be at least 8 characters.', forbidden: 'You do not have permission to import.', invalid_import: 'This import was already processed.', invalid_row_count: 'No valid rows to import.' },
   },
   dash: {
+    rider: 'Rider', riderPlaceholder: 'All riders · type ID', clearRider: 'Show all riders', openRider: 'Open this rider',
+    r: {
+      comparedWith: 'Compared with: {{scope}}', noData: 'No orders or hours for this rider in the selected period.', noWork: 'No working days in this period.',
+      perWorkedDay: '{{v}} per working day', teamAvg: 'team avg {{v}}', daysSub: 'days worked / days with data', rank: 'Rank by orders', rankSub: 'among riders who worked',
+      vsTeam: 'This rider vs team average', thisRider: 'This rider', teamCol: 'Team avg', diff: 'Difference',
+      ordersPerDay: 'Orders per working day', hoursPerDay: 'Hours per working day',
+      vsTeamNote: 'Team average = total divided by riders who actually worked each day.',
+      dailyOrders: 'Orders per day', dailyHours: 'Actual hours per day', dashedTeam: 'Dashed line: team avg {{v}} orders per working rider', dashedTeamH: 'Dashed line: team avg {{v}} hours per working rider',
+      dayByDay: 'Day by day', worked: 'Worked', notWorked: 'No work',
+      insight: {
+        best: 'Best day: {{date}} with {{orders}} orders.', aboveOrders: 'Orders per working day are {{pct}}% above the team average.', belowOrders: 'Orders per working day are {{pct}}% below the team average.',
+        aboveOph: 'Orders per hour are {{pct}}% above the team average.', belowOph: 'Orders per hour are {{pct}}% below the team average.',
+        idle: '{{count}} days listed with no orders and no hours.', noHours: '{{count}} working days have orders but no hours imported yet.', cancel: '{{count}} cancelled orders in this period.',
+      },
+    },
     period: 'Period', from: 'From', to: 'To', city: 'City', allCities: 'All cities', noCity: 'No city',
     presets: { today: 'Today', yesterday: 'Yesterday', last7: 'Last 7 days', this_week: 'This week', this_month: 'This month', last_month: 'Last month', this_quarter: 'This quarter', this_year: 'This year', custom: 'Custom range' },
     kpi: { orders: 'Orders', hours: 'Working hours', oph: 'Orders / hour', active: 'Riders who worked', activeSub: 'of riders in scope', perRider: 'Avg orders per working rider / day', perRiderSub: 'Avg {{h}} hours per working rider / day', perDay: '{{v}} per day', actual: 'actual hours', scheduled: 'scheduled hours' },

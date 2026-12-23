@@ -1,11 +1,14 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart,
   Tooltip, XAxis, YAxis, ZAxis,
 } from 'recharts';
-import { ArrowDownUp, Clock, Download, Gauge, Info, Package, Search, Users } from 'lucide-react';
+import { ArrowDownUp, Clock, Download, Gauge, Info, Package, Search, Users, X } from 'lucide-react';
+import RiderView from './dashboard/RiderView';
+import { ChartCard, Kpi } from './dashboard/shared';
+import { AXIS, GRID, SERIES, fmt1, fmtInt, n, ratio, type RiderRow } from './dashboard/format';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { localized } from '../i18n';
@@ -14,11 +17,6 @@ import { downloadText } from '../lib/files';
 import { toCsv } from '../lib/riderImport';
 import { Alert, EmptyState, PageHeader, Spinner } from '../components/ui';
 
-// chart tokens (brand orange validated as a single-series colour on white)
-const SERIES = '#F55B01';
-const GRID = '#E7E5E1';
-const AXIS = '#8F8D88';
-
 interface RiderPerf {
   rider_id: string; rider_code: string; full_name: string; full_name_ar: string | null;
   city_id: string | null; city_ar: string | null; city_en: string | null;
@@ -26,35 +24,6 @@ interface RiderPerf {
 }
 interface DailyPerf { work_date: string; active_riders: number; orders_completed: number; orders_cancelled: number; working_hours: number; actual_hours: number }
 interface City { id: string; name_ar: string; name_en: string }
-interface RiderRow { id: string; rider_code: string; full_name: string; full_name_ar: string | null; city_id: string | null; employment_status: string }
-
-const n = (v: unknown) => Number(v ?? 0);
-const fmtInt = (v: number) => Math.round(v).toLocaleString('en');
-const fmt1 = (v: number) => v.toLocaleString('en', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-const ratio = (a: number, b: number) => (b > 0 ? a / b : 0);
-
-function Kpi({ icon, label, value, sub }: { icon: ReactNode; label: string; value: string; sub?: string }) {
-  return (
-    <div className="card p-4 flex items-start gap-3">
-      <div className="size-10 rounded-lg bg-brand-50 text-brand-600 flex items-center justify-center shrink-0">{icon}</div>
-      <div className="min-w-0">
-        <div className="text-xs text-ink-2">{label}</div>
-        <div className="text-2xl font-semibold tabular-nums leading-tight"><bdi dir="ltr">{value}</bdi></div>
-        {sub && <div className="text-xs text-ink-3 mt-0.5">{sub}</div>}
-      </div>
-    </div>
-  );
-}
-
-function ChartCard({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
-  return (
-    <div className="card p-5">
-      <h3 className="font-semibold text-sm">{title}</h3>
-      {subtitle && <p className="text-xs text-ink-2 mt-0.5">{subtitle}</p>}
-      <div className="h-64 mt-3" dir="ltr">{children}</div>
-    </div>
-  );
-}
 
 type SortKey = 'rider_code' | 'city' | 'days' | 'orders' | 'hours' | 'oph' | 'opd';
 
@@ -66,6 +35,8 @@ export default function Dashboard() {
   const [custom, setCustom] = useState(() => presetRange('this_month'));
   const range = preset === 'custom' ? custom : presetRange(preset);
   const [cityId, setCityId] = useState('');
+  const [riderText, setRiderText] = useState('');
+  const [riderId, setRiderId] = useState('');
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'orders', dir: -1 });
 
@@ -202,6 +173,13 @@ export default function Dashboard() {
     void supabase.rpc('log_export', { p_module: 'dashboard', p_details: { report: 'rider_performance', ...range, city: cityId || null } });
   };
 
+  const selectedRider = riders.data?.find((r) => r.id === riderId) ?? null;
+  const rankOf = (id: string) => {
+    const ranked = [...worked].sort((a, b) => b.orders - a.orders);
+    const i = ranked.findIndex((r) => r.id === id);
+    return { pos: i >= 0 ? i + 1 : null, of: ranked.length };
+  };
+
   const loading = byRider.isLoading || daily.isLoading || riders.isLoading;
   const failed = byRider.error || daily.error;
   const hasData = (daily.data?.length ?? 0) > 0;
@@ -239,10 +217,27 @@ export default function Dashboard() {
             {cities.data?.map((c) => <option key={c.id} value={c.id}>{localized(c, lang)}</option>)}
           </select>
         </label>
+        <label className="block">
+          <span className="label">{t('dash.rider')}</span>
+          <div className="relative">
+            <input className="input w-60 pl-8" list="dash-riders" dir="ltr" placeholder={t('dash.riderPlaceholder')} value={riderText}
+              onChange={(e) => { const v = e.target.value; setRiderText(v); const code = v.split(' ')[0]; const r = riders.data?.find((x) => x.rider_code === code); setRiderId(r?.id ?? ''); }} />
+            {riderText && <button type="button" aria-label={t('dash.clearRider')} className="absolute top-2.5 left-2 text-ink-3 hover:text-ink" onClick={() => { setRiderText(''); setRiderId(''); }}><X className="size-4" /></button>}
+            <datalist id="dash-riders">
+              {[...(riders.data ?? [])].filter((r) => !cityId || r.city_id === cityId).sort((a, b) => a.rider_code.localeCompare(b.rider_code))
+                .map((r) => <option key={r.id} value={`${r.rider_code} · ${lang === 'ar' ? (r.full_name_ar || r.full_name) : r.full_name}`} />)}
+            </datalist>
+          </div>
+        </label>
       </div>
 
       {failed && <div className="mb-4"><Alert>{t('common.error')}</Alert></div>}
 
+      {selectedRider ? (
+        <RiderView rider={selectedRider} range={range} cityName={cityName(selectedRider.city_id)}
+          team={{ orders: totals.orders, hours: totals.hours, riderDays: totals.riderDays, days: totals.days, cityLabel: cityId ? cityName(cityId) : t('dash.allCities') }}
+          rank={rankOf(selectedRider.id)} />
+      ) : (<>
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-5 mb-6">
         <Kpi icon={<Package className="size-5" />} label={t('dash.kpi.orders')} value={loading ? '…' : fmtInt(totals.orders)}
           sub={totals.days ? t('dash.kpi.perDay', { v: fmtInt(ratio(totals.orders, totals.days)) }) : undefined} />
@@ -368,7 +363,8 @@ export default function Dashboard() {
             </tr></thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id} className="hover:bg-surface-muted/40">
+                <tr key={r.id} className="hover:bg-surface-muted/40 cursor-pointer" title={t('dash.openRider')}
+                  onClick={() => { setRiderId(r.id); setRiderText(`${r.rider_code} · ${r.name}`); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
                   <td className="td tabular-nums" dir="ltr">{r.rider_code}</td>
                   <td className="td">{r.name}</td>
                   <td className="td">{r.city}</td>
@@ -384,6 +380,7 @@ export default function Dashboard() {
           </table>
         </div>
       </div>
+      </>)}
     </>
   );
 }
