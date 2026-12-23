@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import { Languages, LogOut, Menu, UserCircle2, X } from 'lucide-react';
+import { Languages, LogOut, Menu, UserCircle2, Wallet, X } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { supabase } from '../lib/supabase';
 import { Logo } from '../components/ui';
@@ -20,6 +20,8 @@ export default function AppShell() {
   };
 
   const groups = NAV.map((g) => ({ ...g, items: g.items.filter((i) => can(i.module, 'view')) })).filter((g) => g.items.length);
+  // riders always get their own salary statements (the data itself is guarded in the database)
+  if (profile?.account_type === 'rider') groups.unshift({ key: 'mine', items: [{ key: 'mySalary', path: '/my-salary', icon: Wallet, module: '' }] });
 
   const sidebar = (
     <nav className="flex flex-col h-full bg-sidebar text-sidebar-text">

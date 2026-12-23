@@ -15,3 +15,10 @@
   .th { @apply px-4 py-3 text-start text-xs font-semibold uppercase tracking-wide text-ink-2 bg-surface-muted border-b border-line; }
   .td { @apply px-4 py-3 text-sm border-b border-line align-middle; }
 }
+
+@media print {
+  body * { visibility: hidden; }
+  .print-area, .print-area * { visibility: visible; }
+  .print-area { position: absolute; inset: 0; max-width: none; }
+  .no-print { display: none !important; }
+}

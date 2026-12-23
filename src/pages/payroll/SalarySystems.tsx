@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calculator, Search } from 'lucide-react';
@@ -21,6 +21,8 @@ export default function SalarySystems() {
   const [open, setOpen] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [fromMonth, setFromMonth] = useState(() => firstOfMonth().slice(0, 7));
+  const [history, setHistory] = useState<string | null>(null);
 
   const systems = useQuery({ queryKey: ['salary-systems'], queryFn: async () => {
     const { data, error } = await supabase.from('salary_systems').select('*').order('name_en'); if (error) throw error; return data as SalarySystem[];
@@ -40,25 +42,33 @@ export default function SalarySystems() {
   const sysName = (id: string | undefined) => { const s = systems.data?.find((x) => x.id === id); return s ? localized(s, lang) : null; };
   const canEdit = can('payroll', 'create') && can('payroll', 'edit');
 
+  // change a rider's system from the first day of the chosen month; earlier months keep their system
   const assign = async (riderId: string, systemId: string) => {
     setError(null);
-    const from = firstOfMonth();
-    const cur = current(riderId);
+    const from = `${fromMonth}-01`;
+    const mine = (assignments.data ?? []).filter((a) => a.rider_id === riderId);
+    const covering = mine.find((a) => a.effective_from < from && (!a.effective_to || a.effective_to >= from));
+    if (covering?.system_id === systemId && !mine.some((a) => a.effective_from >= from)) return;
     try {
-      if (cur && cur.system_id === systemId) return;
-      if (cur) {
-        if (cur.effective_from >= from) {
-          const { error: e } = await supabase.from('rider_salary_assignments').delete().eq('id', cur.id); if (e) throw e;
-        } else {
-          const end = new Date(from + 'T00:00:00'); end.setDate(end.getDate() - 1);
-          const { error: e } = await supabase.from('rider_salary_assignments').update({ effective_to: iso(end) }).eq('id', cur.id); if (e) throw e;
-        }
+      const later = mine.filter((a) => a.effective_from >= from).map((a) => a.id);
+      if (later.length) { const { error: e } = await supabase.from('rider_salary_assignments').delete().in('id', later); if (e) throw e; }
+      if (covering) {
+        const end = new Date(from + 'T00:00:00'); end.setDate(end.getDate() - 1);
+        const { error: e } = await supabase.from('rider_salary_assignments').update({ effective_to: iso(end) }).eq('id', covering.id); if (e) throw e;
       }
-      if (systemId) {
+      if (systemId && covering?.system_id !== systemId) {
         const { error: e } = await supabase.from('rider_salary_assignments').insert({ rider_id: riderId, system_id: systemId, effective_from: from }); if (e) throw e;
+      } else if (systemId && covering) {
+        // same system as before: just reopen it
+        const { error: e } = await supabase.from('rider_salary_assignments').update({ effective_to: null }).eq('id', covering.id); if (e) throw e;
       }
       await qc.invalidateQueries({ queryKey: ['salary-assignments'] });
     } catch (e) { setError((e as Error).message); }
+  };
+  const systemAt = (riderId: string) => {
+    const from = `${fromMonth}-01`;
+    return assignments.data?.find((a) => a.rider_id === riderId && a.effective_from <= from && (!a.effective_to || a.effective_to >= from))
+      ?? assignments.data?.find((a) => a.rider_id === riderId && a.effective_from.slice(0, 7) === fromMonth);
   };
 
   const rows = useMemo(() => {
@@ -85,6 +95,7 @@ export default function SalarySystems() {
                 className={clsx('card p-4 text-start hover:border-brand-300', open === s.id && 'border-brand-500 ring-2 ring-brand-100')}>
                 <div className="font-semibold">{localized(s, lang)}</div>
                 <div className="text-xs text-ink-2 mt-1">{s.uses_distance ? t('payroll.sys.byDistance', { count: bs.length }) : t('payroll.sys.byOrders')}</div>
+                {!!s.exempt_categories?.length && <div className="text-xs text-success mt-1">{t('payroll.sys.exempt', { cats: s.exempt_categories.map((c) => t(`payroll.cat.${c}`, { defaultValue: c })).join(lang === 'ar' ? '، ' : ', ') })}</div>}
                 <div className="flex flex-wrap gap-1 mt-2">
                   <Badge tone="neutral">{t('payroll.sys.riders', { count: countBy(s.id) })}</Badge>
                   {s.notes && <Badge tone="warning">{t('payroll.sys.toConfirm')}</Badge>}
@@ -102,6 +113,9 @@ export default function SalarySystems() {
             <h3 className="font-semibold text-sm">{t('payroll.sys.assignTitle')}</h3>
             <p className="text-xs text-ink-2">{t('payroll.sys.assignHint')}</p>
           </div>
+          <label className="flex items-center gap-2 text-sm">{t('payroll.sys.applyFrom')}
+            <input type="month" className="input w-44" dir="ltr" value={fromMonth} onChange={(e) => e.target.value && setFromMonth(e.target.value)} />
+          </label>
           <div className="relative">
             <Search className="size-4 absolute top-3 start-3 text-ink-3" />
             <input className="input ps-9 w-60" placeholder={t('dash.table.search')} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -111,13 +125,15 @@ export default function SalarySystems() {
         <div className="overflow-x-auto max-h-[560px]">
           <table className="w-full">
             <thead className="sticky top-0"><tr>
-              <th className="th">{t('dash.table.riderId')}</th><th className="th">{t('dash.table.name')}</th><th className="th">{t('payroll.system')}</th><th className="th">{t('payroll.sys.since')}</th>
+              <th className="th">{t('dash.table.riderId')}</th><th className="th">{t('dash.table.name')}</th><th className="th">{t('payroll.sys.systemFrom', { month: fromMonth })}</th><th className="th">{t('payroll.sys.since')}</th><th className="th" />
             </tr></thead>
             <tbody>
               {rows.map((r) => {
-                const a = current(r.id);
+                const a = systemAt(r.id);
+                const hist = (assignments.data ?? []).filter((x) => x.rider_id === r.id);
                 return (
-                  <tr key={r.id}>
+                  <Fragment key={r.id}>
+                  <tr>
                     <td className="td tabular-nums" dir="ltr">{r.rider_code}</td>
                     <td className="td">{lang === 'ar' ? (r.full_name_ar || r.full_name) : r.full_name}</td>
                     <td className="td">
@@ -129,7 +145,16 @@ export default function SalarySystems() {
                       ) : (sysName(a?.system_id) ?? <Badge tone="warning">{t('payroll.sys.none')}</Badge>)}
                     </td>
                     <td className="td tabular-nums text-sm text-ink-2" dir="ltr">{a?.effective_from ?? '—'}</td>
+                    <td className="td text-end">{hist.length > 0 && <button type="button" className="text-xs text-brand-700 underline" onClick={() => setHistory(history === r.id ? null : r.id)}>{t('payroll.sys.history', { count: hist.length })}</button>}</td>
                   </tr>
+                  {history === r.id && (
+                    <tr><td colSpan={5} className="td bg-surface-muted/40">
+                      <ul className="text-sm space-y-1">
+                        {hist.map((h) => <li key={h.id}><b>{sysName(h.system_id)}</b> · <bdi dir="ltr">{h.effective_from} → {h.effective_to ?? t('payroll.sys.now')}</bdi></li>)}
+                      </ul>
+                    </td></tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>

@@ -3,7 +3,7 @@
 
 Each sheet = one table with two columns: number of orders, amount.
 Usage: python3 -I scripts/salary_tables_to_sql.py config.json > out.sql
-config.json: [{"code", "name_ar", "name_en", "file", "uses_distance", "notes",
+config.json: [{"code", "name_ar", "name_en", "file", "uses_distance", "notes", "overflow_rule", "exempt_categories",
                "bands": [{"sheet", "name_ar", "name_en", "min_km", "max_km", "max_inclusive"}]}]
 Values are copied exactly as the files show them (cached cell values); nothing is recomputed.
 """
@@ -36,10 +36,11 @@ print('-- Salary systems loaded from the company files. Safe to run again: it up
 print('begin;')
 for s in cfg:
     print(f"\n-- {s['name_en']} ({s['file'].split('/')[-1]})")
-    print(f"insert into public.salary_systems (code, name_ar, name_en, uses_distance, overflow_rule, notes, source_file) values "
-          f"({q(s['code'])}, {q(s['name_ar'])}, {q(s['name_en'])}, {q(s['uses_distance'])}, 'last_step', {q(s.get('notes'))}, {q(s['file'].split('/')[-1])})\n"
+    ex = 'array[' + ','.join(q(c) for c in s.get('exempt_categories', [])) + ']::text[]'
+    print(f"insert into public.salary_systems (code, name_ar, name_en, uses_distance, overflow_rule, exempt_categories, notes, source_file) values "
+          f"({q(s['code'])}, {q(s['name_ar'])}, {q(s['name_en'])}, {q(s['uses_distance'])}, {q(s.get('overflow_rule', 'last_step'))}, {ex}, {q(s.get('notes'))}, {q(s['file'].split('/')[-1])})\n"
           f"on conflict (code) do update set name_ar = excluded.name_ar, name_en = excluded.name_en, uses_distance = excluded.uses_distance, "
-          f"notes = excluded.notes, source_file = excluded.source_file;")
+          f"overflow_rule = excluded.overflow_rule, exempt_categories = excluded.exempt_categories, notes = excluded.notes, source_file = excluded.source_file;")
     for i, b in enumerate(s['bands']):
         print(f"insert into public.salary_bands (system_id, sort_order, name_ar, name_en, min_km, max_km, max_inclusive) "
               f"select id, {i}, {q(b['name_ar'])}, {q(b['name_en'])}, {q(b.get('min_km'))}, {q(b.get('max_km'))}, {q(b.get('max_inclusive', False))} "

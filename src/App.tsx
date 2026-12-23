@@ -8,6 +8,7 @@ import ChangePassword from './pages/ChangePassword';
 import LoadingScreen from './pages/LoadingScreen';
 import Dashboard from './pages/Dashboard';
 import MyProfile from './pages/MyProfile';
+import MySalary from './pages/MySalary';
 import { Forbidden, NotFound, Planned } from './pages/Status';
 import Users from './pages/admin/Users';
 import Roles from './pages/admin/Roles';
@@ -25,8 +26,9 @@ function RequirePermission({ module, children }: { module: string; children: Rea
 
 /** Users without dashboard access (e.g. riders) land on their own profile. */
 function Home() {
-  const { can } = useAuth();
-  return can('dashboard', 'view') ? <Dashboard /> : <Navigate to="/me" replace />;
+  const { can, profile } = useAuth();
+  if (can('dashboard', 'view')) return <Dashboard />;
+  return <Navigate to={profile?.account_type === 'rider' ? '/my-salary' : '/me'} replace />;
 }
 
 export default function App() {
@@ -48,6 +50,7 @@ export default function App() {
       <Route element={<AppShell />}>
         <Route index element={<Home />} />
         <Route path="me" element={<MyProfile />} />
+        <Route path="my-salary" element={<MySalary />} />
         <Route path="admin/users" element={<RequirePermission module="users"><Users /></RequirePermission>} />
         <Route path="admin/roles" element={<RequirePermission module="roles"><Roles /></RequirePermission>} />
         <Route path="riders" element={<RequirePermission module="riders"><Riders /></RequirePermission>} />

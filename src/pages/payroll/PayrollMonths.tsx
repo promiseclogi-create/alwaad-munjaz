@@ -1,7 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, BadgeCheck, Calculator, Download, Plus, Search, Upload, Wallet } from 'lucide-react';
+import { ArrowRight, BadgeCheck, Banknote, Calculator, CheckCircle2, Download, Eye, FileText, FileUp, PenLine, Plus, Search, Send, Trash2, Upload, Wallet } from 'lucide-react';
+import Statement from './Statement';
+import { planColumns, readPayrollFile, type ColPlan, type ColRole } from '../../lib/payrollFile';
+import type { CellValue } from '../../lib/riderImport';
 import clsx from 'clsx';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../lib/auth';
@@ -108,6 +111,9 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [adjFor, setAdjFor] = useState<Line | null>(null);
+  const [stmtFor, setStmtFor] = useState<Line | null>(null);
   const locked = period.status === 'approved' || period.status === 'paid';
   const canCalc = can('payroll', 'create') && !locked;
   const canEditLine = (can('payroll', 'edit') || can('payroll', 'create')) && !locked;
@@ -115,6 +121,10 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
   const lines = useQuery({ queryKey: ['payroll-lines', period.id], queryFn: async () => {
     const { data, error } = await supabase.from('payroll_lines').select('*').eq('period_id', period.id); if (error) throw error;
     return (data as Line[]).map((l) => ({ ...l, avg_distance_km: l.avg_distance_km === null ? null : Number(l.avg_distance_km), base_amount: l.base_amount === null ? null : Number(l.base_amount), additions: Number(l.additions), deductions: Number(l.deductions), net_amount: Number(l.net_amount) }));
+  } });
+  const flags = useQuery({ queryKey: ['payroll-sig-flags', period.id], enabled: locked, queryFn: async () => {
+    const { data, error } = await supabase.rpc('payroll_signature_flags', { p_period: period.id }); if (error) throw error;
+    return new Map((data as { line_id: string; rider_signed_at: string | null; admin_signed_at: string | null }[]).map((f) => [f.line_id, f]));
   } });
   const riders = useQuery({ queryKey: ['riders-lite'], queryFn: async () => (await supabase.from('riders').select('id,rider_code,full_name,full_name_ar,city_id,employment_status').order('rider_code')).data as RiderLite[] });
   const systems = useQuery({ queryKey: ['salary-systems'], queryFn: async () => (await supabase.from('salary_systems').select('*')).data as SalarySystem[] });
@@ -129,7 +139,7 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
   const riderOf = (id: string) => riders.data?.find((r) => r.id === id);
   const sysOf = (id: string | null) => systems.data?.find((s) => s.id === id);
   const bandOf = (id: string | null) => bands.data?.find((b) => b.id === id);
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['payroll-lines', period.id] }), qc.invalidateQueries({ queryKey: ['payroll-periods'] }), qc.invalidateQueries({ queryKey: ['payroll-totals'] })]);
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['payroll-lines', period.id] }), qc.invalidateQueries({ queryKey: ['payroll-periods'] }), qc.invalidateQueries({ queryKey: ['payroll-totals'] }), qc.invalidateQueries({ queryKey: ['payroll-sig-flags', period.id] })]);
 
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -152,6 +162,18 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
   });
   const approve = () => run('approve', async () => { const { error } = await supabase.rpc('approve_payroll', { p_period: period.id }); if (error) throw error; });
   const markPaid = () => run('paid', async () => { const { error } = await supabase.from('payroll_periods').update({ status: 'paid' }).eq('id', period.id); if (error) throw error; });
+  const releaseAll = () => run('release', async () => {
+    const ids = (lines.data ?? []).filter((l) => !l.released_at).map((l) => l.id);
+    const { data, error } = await supabase.rpc('release_payroll_statements', { p_lines: ids, p_release: true }); if (error) throw error;
+    setInfo(t('statement.admin.releasedAll', { count: data as number }));
+  });
+  const transferAll = () => run('transfer', async () => {
+    const ids = (lines.data ?? []).filter((l) => l.transfer_status !== 'transferred').map((l) => l.id);
+    const { data, error } = await supabase.rpc('set_payroll_transfer', { p_lines: ids, p_transferred: true, p_note: null }); if (error) throw error;
+    setInfo(t('statement.admin.transferredAll', { count: data as number }));
+  });
+  const unreleased = (lines.data ?? []).filter((l) => !l.released_at).length;
+  const untransferred = (lines.data ?? []).filter((l) => l.transfer_status !== 'transferred').length;
   const saveLine = (id: string, patch: Partial<Line>) => run('line', async () => { const { error } = await supabase.from('payroll_lines').update(patch).eq('id', id); if (error) throw error; });
 
   // monthly average distance from a file: Rider Id + average distance
@@ -194,11 +216,14 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
         <div className="flex flex-wrap gap-2">
           {canEditLine && <>
             <input ref={fileInput} type="file" accept=".xlsx,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importDistances(f); e.target.value = ''; }} />
+            {canCalc && <Button variant="secondary" icon={<FileUp className="size-4" />} onClick={() => setUploading(true)}>{t('payroll.upload.button')}</Button>}
             <Button variant="secondary" loading={busy === 'dist'} disabled={!lines.data?.length} icon={<Upload className="size-4" />} onClick={() => fileInput.current?.click()}>{t('payroll.importDistance')}</Button>
           </>}
           {canCalc && <Button variant="secondary" loading={busy === 'calc'} icon={<Calculator className="size-4" />} onClick={() => void calculate()}>{t('payroll.calculate')}</Button>}
           {can('payroll', 'approve') && period.status === 'calculated' && <Button loading={busy === 'approve'} disabled={sum.issues > 0} icon={<BadgeCheck className="size-4" />} onClick={() => void approve()}>{t('payroll.approve')}</Button>}
           {can('payroll', 'approve') && period.status === 'approved' && <Button variant="secondary" loading={busy === 'paid'} onClick={() => void markPaid()}>{t('payroll.markPaid')}</Button>}
+          {locked && can('payroll', 'approve') && unreleased > 0 && <Button loading={busy === 'release'} icon={<Send className="size-4" />} onClick={() => void releaseAll()}>{t('statement.admin.releaseAll', { count: unreleased })}</Button>}
+          {locked && can('payroll', 'edit') && untransferred > 0 && <Button variant="secondary" loading={busy === 'transfer'} icon={<Banknote className="size-4" />} onClick={() => void transferAll()}>{t('statement.admin.transferAll', { count: untransferred })}</Button>}
           {can('payroll', 'export') && <Button variant="secondary" icon={<Download className="size-4" />} onClick={exportCsv}>CSV</Button>}
         </div>
       </div>
@@ -208,6 +233,7 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
       {coverage.data && coverage.data.days < coverage.data.inMonth && !locked && (
         <div className="mb-4"><Alert tone="warning">{t('payroll.coverageWarn', { days: coverage.data.days, total: coverage.data.inMonth })}</Alert></div>
       )}
+      {locked && unreleased > 0 && <div className="mb-4"><Alert tone="info">{t('statement.admin.hiddenHint', { count: unreleased })}</Alert></div>}
       {period.status === 'draft' && (lines.data?.length ?? 0) > 0 && <div className="mb-4"><Alert tone="info">{t('payroll.needsRecalc')}</Alert></div>}
 
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-5 mb-6">
@@ -236,7 +262,7 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
               <thead className="sticky top-0 z-10"><tr>
                 <th className="th">{t('dash.table.riderId')}</th><th className="th">{t('dash.table.name')}</th><th className="th">{t('payroll.system')}</th>
                 <th className="th">{t('payroll.avgKm')}</th><th className="th">{t('payroll.orders')}</th><th className="th">{t('payroll.base')}</th>
-                <th className="th">{t('payroll.additions')}</th><th className="th">{t('payroll.deductions')}</th><th className="th">{t('payroll.net')}</th><th className="th">{t('payroll.notes')}</th>
+                <th className="th">{t('payroll.additions')}</th><th className="th">{t('payroll.deductions')}</th><th className="th">{t('payroll.net')}</th>{locked && <th className="th">{t('statement.admin.col')}</th>}<th className="th">{t('payroll.notes')}</th>
               </tr></thead>
               <tbody>
                 {rows.map((l) => {
@@ -255,11 +281,23 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
                           ? <NumCell value={l.avg_distance_km} step="0.01" onSave={(v) => void saveLine(l.id, { avg_distance_km: v })} />
                           : <span className="tabular-nums">{l.avg_distance_km ?? '—'}</span>) : <span className="text-ink-3">—</span>}
                       </td>
-                      <td className="td tabular-nums">{l.orders.toLocaleString('en')}</td>
+                      <td className="td tabular-nums">{l.orders.toLocaleString('en')}
+                        {l.warning?.split(',').map((w) => <div key={w}><Badge tone={w === 'capped' ? 'warning' : 'neutral'}>{t(`payroll.warn.${w}`, { daily: l.daily_orders ?? 0 })}</Badge></div>)}
+                      </td>
                       <td className="td tabular-nums">{money(l.base_amount)}</td>
-                      <td className="td">{canEditLine ? <NumCell value={l.additions} step="0.01" onSave={(v) => void saveLine(l.id, { additions: v ?? 0 })} /> : <span className="tabular-nums">{money(l.additions)}</span>}</td>
-                      <td className="td">{canEditLine ? <NumCell value={l.deductions} step="0.01" onSave={(v) => void saveLine(l.id, { deductions: v ?? 0 })} /> : <span className="tabular-nums">{money(l.deductions)}</span>}</td>
+                      <td className="td"><button type="button" className="tabular-nums underline decoration-dotted text-success" onClick={() => setAdjFor(l)}>{money(l.additions)}</button></td>
+                      <td className="td"><button type="button" className="tabular-nums underline decoration-dotted text-danger" onClick={() => setAdjFor(l)}>{money(l.deductions)}</button></td>
                       <td className="td tabular-nums font-semibold">{money(l.net_amount)}</td>
+                      {locked && (() => { const f = flags.data?.get(l.id); return (
+                        <td className="td">
+                          <button type="button" onClick={() => setStmtFor(l)} className="flex flex-wrap items-center gap-1 text-start" title={t('statement.admin.open')}>
+                            <Badge tone={l.released_at ? 'success' : 'neutral'}>{l.released_at ? t('statement.admin.released') : t('statement.admin.notReleased')}</Badge>
+                            <Badge tone={l.transfer_status === 'transferred' ? 'success' : 'warning'}>{t(`statement.transfer.${l.transfer_status ?? 'not_transferred'}`)}</Badge>
+                            <span className={clsx('inline-flex', f?.rider_signed_at ? 'text-success' : 'text-ink-3')} title={t('statement.sig.rider')}><PenLine className="size-4" /></span>
+                            <span className={clsx('inline-flex', f?.admin_signed_at ? 'text-success' : 'text-ink-3')} title={t('statement.sig.admin')}><BadgeCheck className="size-4" /></span>
+                            <Eye className="size-4 text-brand-600" />
+                          </button>
+                        </td>); })()}
                       <td className="td">{canEditLine ? <TextCell value={l.notes ?? ''} onSave={(v) => void saveLine(l.id, { notes: v || null })} /> : <span className="text-sm">{l.notes ?? ''}</span>}</td>
                     </tr>
                   );
@@ -269,7 +307,218 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
           </div>
         )}
       </div>
+      {uploading && <PayrollUploadModal period={period} riders={riders.data ?? []} lines={lines.data ?? []} onClose={() => setUploading(false)}
+        onDone={async (msg) => { setUploading(false); await refresh(); if (canCalc) await calculate(); setInfo(msg); }} />}
+      {stmtFor && <StatementModal line={lines.data?.find((l) => l.id === stmtFor.id) ?? stmtFor} onClose={() => setStmtFor(null)} onChanged={refresh} />}
+      {adjFor && <AdjustmentsModal line={adjFor} rider={riderOf(adjFor.rider_id)} system={sysOf(adjFor.system_id)} editable={canEditLine} onClose={() => setAdjFor(null)} onChanged={refresh} />}
     </>
+  );
+}
+
+function PayrollUploadModal({ period, riders, lines, onClose, onDone }: { period: Period; riders: RiderLite[]; lines: Line[]; onClose: () => void; onDone: (msg: string) => void }) {
+  const { t } = useTranslation();
+  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<{ name: string; headers: string[]; body: CellValue[][] } | null>(null);
+  const [plan, setPlan] = useState<ColPlan[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const known = useMemo(() => new Set(riders.map((r) => r.rider_code)), [riders]);
+  const rows = useMemo(() => (file ? readPayrollFile(file.body, plan, known) : []), [file, plan, known]);
+  const ok = rows.filter((r) => !r.errors.length);
+  const hasRider = plan.some((p) => p.role === 'rider');
+
+  const onFile = async (f: File) => {
+    setError(null);
+    try {
+      const parsed = await parseFile(f);
+      if (!parsed.headers.length || !parsed.body.length) throw new Error(t('import.emptyFile'));
+      setFile({ name: f.name, ...parsed }); setPlan(planColumns(parsed.headers, parsed.body));
+    } catch (e) { setError((e as Error).message); }
+  };
+  const setRole = (i: number, role: ColRole) => setPlan((ps) => ps.map((p) => (p.index === i ? { ...p, role, category: role === 'bonus' ? 'bonus' : p.category === 'bonus' ? p.header.trim() : p.category } : p.role === role && (role === 'rider' || role === 'orders') ? { ...p, role: 'ignore' } : p)));
+  const setCategory = (i: number, category: string) => setPlan((ps) => ps.map((p) => (p.index === i ? { ...p, category } : p)));
+
+  const apply = async () => {
+    setBusy(true); setError(null);
+    try {
+      const idByCode = new Map(riders.map((r) => [r.rider_code, r.id]));
+      const lineByRider = new Map(lines.map((l) => [l.rider_id, l.id]));
+      const hasOrders = plan.some((p) => p.role === 'orders');
+      // 1) make sure every rider in the file has a line, and store the uploaded orders
+      const upserts = ok.map((r) => ({ period_id: period.id, rider_id: idByCode.get(r.rider_code)!, ...(hasOrders ? { orders_override: r.orders } : {}) }));
+      for (let i = 0; i < upserts.length; i += 500) {
+        const { data, error } = await supabase.from('payroll_lines').upsert(upserts.slice(i, i + 500), { onConflict: 'period_id,rider_id' }).select('id,rider_id');
+        if (error) throw error;
+        data.forEach((d) => lineByRider.set(d.rider_id, d.id));
+      }
+      // 2) replace the amounts that came from a file before; manual entries stay
+      const ids = ok.map((r) => lineByRider.get(idByCode.get(r.rider_code)!)!).filter(Boolean);
+      for (let i = 0; i < ids.length; i += 200) {
+        const { error } = await supabase.from('payroll_adjustments').delete().in('line_id', ids.slice(i, i + 200)).eq('source', 'file');
+        if (error) throw error;
+      }
+      const adj = ok.flatMap((r) => r.adjustments.map((a) => ({ line_id: lineByRider.get(idByCode.get(r.rider_code)!)!, ...a, source: 'file' })));
+      for (let i = 0; i < adj.length; i += 500) {
+        const { error } = await supabase.from('payroll_adjustments').insert(adj.slice(i, i + 500));
+        if (error) throw error;
+      }
+      await supabase.from('import_history').insert({
+        kind: 'other', file_name: file!.name, status: 'imported', total_rows: rows.length, imported_rows: ok.length, failed_rows: rows.length - ok.length,
+        column_mapping: { payroll_month: period.month, columns: plan }, errors: rows.filter((r) => r.errors.length).map((r) => ({ line: r.line, reason: r.errors.join(', ') })),
+        completed_at: new Date().toISOString(),
+      });
+      onDone(t('payroll.upload.done', { ok: ok.length, bad: rows.length - ok.length }));
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+
+  return (
+    <Modal open wide onClose={onClose} title={t('payroll.upload.title')}
+      footer={<><Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+        <Button loading={busy} disabled={!file || !hasRider || !ok.length} onClick={() => void apply()}>{t('payroll.upload.apply', { count: ok.length })}</Button></>}>
+      <p className="text-sm text-ink-2 mb-4">{t('payroll.upload.hint')}</p>
+      <input ref={input} type="file" accept=".xlsx,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void onFile(f); e.target.value = ''; }} />
+      <Button variant="secondary" icon={<Upload className="size-4" />} onClick={() => input.current?.click()}>{file ? file.name : t('import.chooseFile')}</Button>
+      {error && <div className="mt-3"><Alert>{error}</Alert></div>}
+      {file && (
+        <>
+          <h4 className="font-medium text-sm mt-5 mb-2">{t('payroll.upload.columns')}</h4>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {plan.map((p) => (
+              <div key={p.index} className="flex items-center gap-2 rounded-lg border border-line p-2">
+                <span className="text-sm font-medium flex-1 truncate" title={p.header}>{p.header || `#${p.index + 1}`}</span>
+                <select className="input h-8 w-36" value={p.role} onChange={(e) => setRole(p.index, e.target.value as ColRole)}>
+                  {(['ignore', 'rider', 'orders', 'bonus', 'deduction'] as const).map((r) => <option key={r} value={r}>{t(`payroll.upload.role.${r}`)}</option>)}
+                </select>
+                {p.role === 'deduction' && (
+                  <select className="input h-8 w-36" value={p.category === 'car_rent' || p.category === 'fuel' ? p.category : 'other'}
+                    onChange={(e) => setCategory(p.index, e.target.value === 'other' ? p.header.trim() : e.target.value)}>
+                    <option value="car_rent">{t('payroll.cat.car_rent')}</option><option value="fuel">{t('payroll.cat.fuel')}</option><option value="other">{t('payroll.cat.other')}</option>
+                  </select>
+                )}
+              </div>
+            ))}
+          </div>
+          {!hasRider && <p className="text-xs text-danger mt-2">{t('payroll.upload.needRider')}</p>}
+          <p className="text-sm mt-4">{t('payroll.upload.summary', { ok: ok.length, bad: rows.length - ok.length })}</p>
+          {rows.some((r) => r.errors.length) && (
+            <ul className="text-xs text-danger mt-1 max-h-24 overflow-auto">
+              {rows.filter((r) => r.errors.length).slice(0, 30).map((r) => <li key={r.line}>#{r.line} {r.rider_code}: {r.errors.map((e) => t(`payroll.upload.err.${e}`)).join(', ')}</li>)}
+            </ul>
+          )}
+          <p className="text-xs text-ink-3 mt-3">{t('payroll.upload.exemptNote')}</p>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+function StatementModal({ line, onClose, onChanged }: { line: Line; onClose: () => void; onChanged: () => Promise<unknown> }) {
+  const { t } = useTranslation();
+  const { can } = useAuth();
+  const qc = useQueryClient();
+  const [note, setNote] = useState(line.transfer_note ?? '');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const after = async () => { await qc.invalidateQueries({ queryKey: ['payroll-statement', line.id] }); await onChanged(); };
+  const call = async (key: string, fn: string, args: Record<string, unknown>) => {
+    setBusy(key); setError(null);
+    const { error: e } = await supabase.rpc(fn, args);
+    setBusy(null);
+    if (e) setError(e.message); else await after();
+  };
+  const transferred = line.transfer_status === 'transferred';
+  return (
+    <Modal open wide onClose={onClose} title={t('statement.title')} footer={<Button variant="secondary" onClick={onClose}>{t('common.close')}</Button>}>
+      <div className="no-print grid gap-3 sm:grid-cols-2 mb-5">
+        <div className="rounded-xl border border-line p-3">
+          <div className="text-sm font-semibold mb-1 flex items-center gap-1.5"><FileText className="size-4" />{t('statement.admin.visibility')}</div>
+          <p className="text-xs text-ink-2 mb-2">{line.released_at ? t('statement.admin.releasedHint') : t('statement.admin.notReleasedHint')}</p>
+          {can('payroll', 'approve') && (line.released_at
+            ? <Button size="sm" variant="secondary" loading={busy === 'rel'} onClick={() => void call('rel', 'release_payroll_statements', { p_lines: [line.id], p_release: false })}>{t('statement.admin.takeBack')}</Button>
+            : <Button size="sm" loading={busy === 'rel'} icon={<Send className="size-3.5" />} onClick={() => void call('rel', 'release_payroll_statements', { p_lines: [line.id], p_release: true })}>{t('statement.admin.release')}</Button>)}
+        </div>
+        <div className="rounded-xl border border-line p-3">
+          <div className="text-sm font-semibold mb-1 flex items-center gap-1.5"><Banknote className="size-4" />{t('statement.admin.transfer')}</div>
+          <p className="text-xs mb-2 flex items-center gap-1">{transferred && <CheckCircle2 className="size-3.5 text-success" />}{t(`statement.transfer.${line.transfer_status ?? 'not_transferred'}`)}</p>
+          {can('payroll', 'edit') && (
+            <div className="flex flex-wrap gap-2">
+              <input className="input h-8 flex-1 min-w-32" placeholder={t('statement.admin.transferNote')} value={note} onChange={(e) => setNote(e.target.value)} />
+              <Button size="sm" variant={transferred ? 'secondary' : 'primary'} loading={busy === 'tr'}
+                onClick={() => void call('tr', 'set_payroll_transfer', { p_lines: [line.id], p_transferred: !transferred, p_note: transferred ? null : note })}>
+                {transferred ? t('statement.admin.markNot') : t('statement.admin.markTransferred')}
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+      {error && <div className="mb-3"><Alert>{error}</Alert></div>}
+      <Statement lineId={line.id} signAs={can('payroll', 'approve') ? 'admin' : null} onSigned={() => void onChanged()} />
+    </Modal>
+  );
+}
+
+interface Adj { id: string; kind: 'bonus' | 'deduction'; category: string; label: string | null; amount: number; source: string; waived: boolean }
+function AdjustmentsModal({ line, rider, system, editable, onClose, onChanged }: { line: Line; rider?: RiderLite; system?: SalarySystem; editable: boolean; onClose: () => void; onChanged: () => Promise<unknown> }) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const [kind, setKind] = useState<'bonus' | 'deduction'>('deduction');
+  const [category, setCategory] = useState('car_rent');
+  const [label, setLabel] = useState('');
+  const [amount, setAmount] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const adj = useQuery({ queryKey: ['payroll-adj', line.id], queryFn: async () => {
+    const { data, error } = await supabase.from('payroll_adjustments').select('id,kind,category,label,amount,source,waived').eq('line_id', line.id).order('created_at');
+    if (error) throw error; return (data as Adj[]).map((a) => ({ ...a, amount: Number(a.amount) }));
+  } });
+  const after = async () => { await qc.invalidateQueries({ queryKey: ['payroll-adj', line.id] }); await onChanged(); };
+  const add = async () => {
+    setError(null);
+    const n = Number(amount);
+    if (!Number.isFinite(n) || n <= 0) return setError(t('payroll.adj.amountInvalid'));
+    const cat = kind === 'bonus' ? 'bonus' : category === 'other' ? (label.trim() || t('payroll.cat.other')) : category;
+    const { error: e } = await supabase.from('payroll_adjustments').insert({ line_id: line.id, kind, category: cat, label: label.trim() || null, amount: Math.round(n * 100) / 100 });
+    if (e) return setError(e.message);
+    setAmount(''); setLabel(''); await after();
+  };
+  const remove = async (id: string) => { const { error: e } = await supabase.from('payroll_adjustments').delete().eq('id', id); if (e) setError(e.message); else await after(); };
+  const catName = (c: string) => (c === 'car_rent' || c === 'fuel' || c === 'bonus' ? t(`payroll.cat.${c}`) : c);
+  const exempt = system?.exempt_categories ?? [];
+
+  return (
+    <Modal open onClose={onClose} title={`${t('payroll.adj.title')}: ${rider?.rider_code ?? ''}`}
+      footer={<Button variant="secondary" onClick={onClose}>{t('common.close')}</Button>}>
+      {system && exempt.length > 0 && <div className="mb-3"><Alert tone="info">{t('payroll.adj.exempt', { system: localized(system, i18n.language), cats: exempt.map(catName).join('، ') })}</Alert></div>}
+      {adj.isLoading ? <Spinner /> : !adj.data?.length ? <p className="text-sm text-ink-3">{t('payroll.adj.none')}</p> : (
+        <table className="w-full text-sm mb-4">
+          <tbody>
+            {adj.data.map((a) => (
+              <tr key={a.id} className={clsx(a.waived && 'text-ink-3 line-through')}>
+                <td className="td">{catName(a.category)}{a.label && a.label !== a.category && <span className="text-xs text-ink-3"> · {a.label}</span>}</td>
+                <td className="td text-xs">{a.source === 'file' ? t('payroll.adj.fromFile') : t('payroll.adj.manual')}{a.waived && <> · <span className="no-underline">{t('payroll.adj.waived')}</span></>}</td>
+                <td className={clsx('td tabular-nums text-end', a.kind === 'bonus' ? 'text-success' : 'text-danger')} dir="ltr">{a.kind === 'bonus' ? '+' : '−'}{money(a.amount)}</td>
+                <td className="td text-end">{editable && <button type="button" aria-label={t('common.delete')} className="text-ink-3 hover:text-danger" onClick={() => void remove(a.id)}><Trash2 className="size-4" /></button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {editable && (
+        <div className="grid gap-2 sm:grid-cols-2 border-t border-line pt-4">
+          <select className="input" value={kind} onChange={(e) => setKind(e.target.value as 'bonus' | 'deduction')}>
+            <option value="deduction">{t('payroll.upload.role.deduction')}</option><option value="bonus">{t('payroll.upload.role.bonus')}</option>
+          </select>
+          {kind === 'deduction' ? (
+            <select className="input" value={category} onChange={(e) => setCategory(e.target.value)}>
+              <option value="car_rent">{t('payroll.cat.car_rent')}</option><option value="fuel">{t('payroll.cat.fuel')}</option><option value="other">{t('payroll.cat.other')}</option>
+            </select>
+          ) : <div />}
+          <input className="input" placeholder={t('payroll.adj.label')} value={label} onChange={(e) => setLabel(e.target.value)} />
+          <input className="input" type="number" min={0} step="0.01" dir="ltr" placeholder={t('payroll.amount')} value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <div className="sm:col-span-2"><Button icon={<Plus className="size-4" />} onClick={() => void add()}>{t('payroll.adj.add')}</Button></div>
+        </div>
+      )}
+      {error && <div className="mt-3"><Alert>{error}</Alert></div>}
+    </Modal>
   );
 }
 

@@ -276,8 +276,119 @@ exception when raise_exception then
 end $$;
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
-select pg_temp.check((select count(*) from payroll_lines) = 1, 'rider sees only own approved line');
-select pg_temp.check((select count(*) from payroll_periods) = 1, 'rider sees the approved month');
+select pg_temp.check((select count(*) from payroll_lines) = 0, 'approved month: rider sees nothing until finalized');
+select pg_temp.check((select count(*) from payroll_periods) = 0, 'approved month hidden until finalized');
+reset role;
+
+-- 13. adjustments, exemptions, uploaded orders, caps
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+update salary_systems set exempt_categories = '{car_rent,fuel}', overflow_rule = 'cap' where code = 't_flat';
+insert into payroll_periods (month) values ('2026-10-01');
+insert into payroll_lines (period_id, rider_id, orders_override)
+select (select id from payroll_periods where month='2026-10-01'), id, 9 from riders where rider_code = 'TEST-R1';
+select calculate_payroll((select id from payroll_periods where month='2026-10-01'));
+select pg_temp.check((select base_amount = 54 and warning like 'capped%' and orders = 9 from payroll_lines l join riders r on r.id=l.rider_id
+  where r.rider_code='TEST-R1' and l.period_id = (select id from payroll_periods where month='2026-10-01')), 'uploaded orders used, capped at last row');
+insert into payroll_adjustments (line_id, kind, category, amount)
+select l.id, v.k, v.c, v.a from payroll_lines l join riders r on r.id=l.rider_id,
+  (values ('bonus','bonus',100),('deduction','car_rent',300),('deduction','fuel',50),('deduction','traffic fine',20)) v(k,c,a)
+ where r.rider_code='TEST-R1' and l.period_id = (select id from payroll_periods where month='2026-10-01');
+select pg_temp.check((select additions = 100 and deductions = 20 and net_amount = 134 from payroll_lines l join riders r on r.id=l.rider_id
+  where r.rider_code='TEST-R1' and l.period_id = (select id from payroll_periods where month='2026-10-01')), 'exempt system: car rent and fuel waived, other deductions charged');
+select pg_temp.check((select count(*) from payroll_adjustments where waived) = 2, 'waived deductions are kept and marked');
+select pg_temp.check((select status from payroll_periods where month='2026-10-01') = 'draft', 'adjustments send month back to draft');
+update salary_systems set exempt_categories = '{}' where code = 't_flat';
+select calculate_payroll((select id from payroll_periods where month='2026-10-01'));
+select pg_temp.check((select deductions = 370 from payroll_lines l join riders r on r.id=l.rider_id
+  where r.rider_code='TEST-R1' and l.period_id = (select id from payroll_periods where month='2026-10-01')), 'non-exempt system pays car rent and fuel');
+reset role;
+
+-- 14. salary statements: finalize, signatures, transfer status, rider view
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from my_payroll_statements()) = 0, 'approved but not finalized: rider sees nothing');
+select pg_temp.check((select count(*) from payroll_lines) = 0, 'not finalized: no line visible');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+do $$ begin
+  perform release_payroll_statements(array(select id from payroll_lines), true);
+  raise exception 'FAIL: accountant finalized';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - finalizing needs payroll approve'; end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+do $$ begin
+  perform release_payroll_statements(array(select l.id from payroll_lines l join payroll_periods p on p.id=l.period_id where p.month='2026-10-01'), true);
+  raise exception 'FAIL: finalized draft month';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - no finalize before approval'; end $$;
+select pg_temp.check(release_payroll_statements(array(select l.id from payroll_lines l join riders r on r.id=l.rider_id join payroll_periods p on p.id=l.period_id where p.month='2026-11-01' and r.rider_code='TEST-R1'), true) = 1, 'admin finalizes one statement');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.check((select count(*) from my_payroll_statements()) = 0, 'other rider still sees nothing');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from my_payroll_statements()) = 1, 'rider lists own approved statement');
+select pg_temp.check((select payroll_statement((select line_id from my_payroll_statements()))->>'rider_code') = 'TEST-R1', 'rider opens own statement');
+select sign_payroll_statement((select line_id from my_payroll_statements()), 'rider', 'data:image/png;base64,' || repeat('A', 300));
+select pg_temp.check((select rider_signed from my_payroll_statements()), 'rider signature saved');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+do $$ begin
+  perform release_payroll_statements(array(select l.id from payroll_lines l join riders r on r.id=l.rider_id join payroll_periods p on p.id=l.period_id where p.month='2026-11-01' and r.rider_code='TEST-R1'), false);
+  raise exception 'FAIL: took back signed statement';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - signed statement cannot be taken back'; end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+do $$ begin
+  perform sign_payroll_statement((select line_id from my_payroll_statements()), 'rider', 'data:image/png;base64,' || repeat('B', 300));
+  raise exception 'FAIL: signed twice';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - a signature cannot be replaced'; end $$;
+do $$ begin
+  perform sign_payroll_statement((select line_id from my_payroll_statements()), 'admin', 'data:image/png;base64,' || repeat('B', 300));
+  raise exception 'FAIL: rider signed as admin';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - rider cannot sign as admin'; end $$;
+do $$ begin
+  perform set_payroll_transfer(array[(select line_id from my_payroll_statements())], true);
+  raise exception 'FAIL: rider set transfer';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - rider cannot set transfer status'; end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+do $$ begin
+  perform payroll_statement((select l.id from payroll_lines l join riders r on r.id=l.rider_id join payroll_periods p on p.id=l.period_id
+                              where r.rider_code='TEST-R1' and p.month='2026-11-01'));
+  raise exception 'FAIL: other rider opened statement';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - rider cannot open another rider''s statement'; end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+do $$ begin
+  update payroll_lines set transfer_status = 'transferred';
+  raise exception 'FAIL: direct transfer update';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - transfer status only through the function'; end $$;
+do $$ begin
+  insert into payroll_signatures (line_id, signer_role, image, signed_by) select id, 'admin', 'data:image/png;base64,xx', '00000000-0000-0000-0000-00000000000b' from payroll_lines limit 1;
+  raise exception 'FAIL: direct signature insert';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - signatures only through the function'; end $$;
+do $$ begin
+  perform sign_payroll_statement((select l.id from payroll_lines l join payroll_periods p on p.id=l.period_id where p.month='2026-11-01' limit 1), 'admin', 'data:image/png;base64,' || repeat('B', 300));
+  raise exception 'FAIL: accountant verified';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - verifying needs payroll approve'; end $$;
+select pg_temp.check(set_payroll_transfer(array(select l.id from payroll_lines l join payroll_periods p on p.id=l.period_id where p.month='2026-11-01'), true, 'bank') = 2, 'accountant records transfer');
+select pg_temp.check((select bool_and(transfer_status='transferred' and transferred_at is not null and base_amount is not null) from payroll_lines l join payroll_periods p on p.id=l.period_id where p.month='2026-11-01'), 'transfer saved, amounts unchanged');
+do $$ begin
+  perform set_payroll_transfer(array(select l.id from payroll_lines l join payroll_periods p on p.id=l.period_id where p.month='2026-10-01'), true);
+  raise exception 'FAIL: transfer on draft month';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - no transfer before approval'; end $$;
+do $$ begin
+  update payroll_lines set notes = 'x' where period_id = (select id from payroll_periods where month='2026-11-01');
+  raise exception 'FAIL: approved line edited';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - approved lines still locked'; end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select sign_payroll_statement(l.id, 'admin', 'data:image/png;base64,' || repeat('C', 300))
+  from payroll_lines l join riders r on r.id=l.rider_id join payroll_periods p on p.id=l.period_id where r.rider_code='TEST-R1' and p.month='2026-11-01';
+select pg_temp.check((select count(*) from payroll_signature_flags((select id from payroll_periods where month='2026-11-01')) where rider_signed_at is not null and admin_signed_at is not null) = 1, 'admin verifies after rider signed');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select transfer_status = 'transferred' and admin_signed from my_payroll_statements()), 'rider sees transfer and verification');
+select pg_temp.check((select jsonb_typeof(payroll_statement((select line_id from my_payroll_statements()))->'signatures'->'admin') = 'object'), 'rider sees the admin signature');
 reset role;
 
 rollback;
