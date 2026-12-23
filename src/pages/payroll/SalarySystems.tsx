@@ -63,6 +63,12 @@ export default function SalarySystems() {
         const { error: e } = await supabase.from('rider_salary_assignments').update({ effective_to: null }).eq('id', covering.id); if (e) throw e;
       }
       await qc.invalidateQueries({ queryKey: ['salary-assignments'] });
+      // payroll months that are not approved yet are recalculated with the new system
+      if (can('payroll', 'create')) {
+        const { data: open } = await supabase.from('payroll_periods').select('id').in('status', ['draft', 'calculated']);
+        for (const p of (open ?? []) as { id: string }[]) { const { error: e } = await supabase.rpc('calculate_payroll', { p_period: p.id }); if (e) throw e; }
+        await Promise.all([qc.invalidateQueries({ queryKey: ['payroll-lines'] }), qc.invalidateQueries({ queryKey: ['payroll-periods'] }), qc.invalidateQueries({ queryKey: ['payroll-totals'] })]);
+      }
     } catch (e) { setError((e as Error).message); }
   };
   const systemAt = (riderId: string) => {

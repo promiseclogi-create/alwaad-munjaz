@@ -391,5 +391,18 @@ select pg_temp.check((select transfer_status = 'transferred' and admin_signed fr
 select pg_temp.check((select jsonb_typeof(payroll_statement((select line_id from my_payroll_statements()))->'signatures'->'admin') = 'object'), 'rider sees the admin signature');
 reset role;
 
+-- 15. a rider's first system also covers earlier months
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into riders (rider_code, full_name) values ('TEST-R3', 'Test Rider Three');
+insert into rider_salary_assignments (rider_id, system_id, effective_from)
+select (select id from riders where rider_code='TEST-R3'), id, date '2026-12-01' from salary_systems where code = 't_flat';
+insert into payroll_periods (month) values ('2026-09-01');
+insert into payroll_lines (period_id, rider_id, orders_override)
+select (select id from payroll_periods where month='2026-09-01'), id, 3 from riders where rider_code = 'TEST-R3';
+select calculate_payroll((select id from payroll_periods where month='2026-09-01'));
+select pg_temp.check((select system_id is not null and base_amount is not null and issue is null from payroll_lines l join riders r on r.id=l.rider_id
+  where r.rider_code='TEST-R3' and l.period_id = (select id from payroll_periods where month='2026-09-01')), 'first system applies to months before it was set');
+reset role;
+
 rollback;
 \echo 'ALL RLS TESTS PASSED'
