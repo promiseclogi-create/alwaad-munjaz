@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { readSheet } from 'read-excel-file/browser';
-import Papa from 'papaparse';
+import { downloadText, parseFile } from '../../lib/files';
+import PerformanceImport from './PerformanceImport';
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Upload, XCircle } from 'lucide-react';
 import clsx from 'clsx';
 import { supabase } from '../../lib/supabase';
@@ -16,27 +16,8 @@ import { Alert, Badge, Button, EmptyState, PageHeader, Spinner } from '../../com
 type Step = 'upload' | 'review' | 'done';
 type ImportResult = { rider_code: string; status: 'imported' | 'skipped' | 'failed'; username?: string; temp_password?: string; reason?: string };
 
-async function parseFile(file: File): Promise<{ headers: string[]; body: CellValue[][] }> {
-  if (/\.csv$/i.test(file.name)) {
-    const text = await file.text();
-    const res = Papa.parse<string[]>(text, { skipEmptyLines: true });
-    const [h = [], ...rest] = res.data;
-    return { headers: h.map((x) => String(x ?? '').trim()), body: rest };
-  }
-  const data = await readSheet(file);
-  const [h = [], ...rest] = data;
-  return { headers: h.map((x) => String(x ?? '').trim()), body: rest as CellValue[][] };
-}
-
-function downloadText(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: name });
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-export default function DataImport() {
-  const { t, i18n } = useTranslation();
+function RiderImport() {
+  const { t } = useTranslation();
   const { can } = useAuth();
   const qc = useQueryClient();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -56,15 +37,6 @@ export default function DataImport() {
   const [downloaded, setDownloaded] = useState(false);
 
   const canRun = can('data_import', 'approve') && can('users', 'create');
-
-  const history = useQuery({
-    queryKey: ['import-history'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('import_history').select('*').order('created_at', { ascending: false }).limit(20);
-      if (error) throw error;
-      return data;
-    },
-  });
 
   const rows: ValidatedRow[] = useMemo(() => buildRows(headers, body, mapping, existing), [headers, body, mapping, existing]);
   const sum = summarise(rows);
@@ -136,11 +108,9 @@ export default function DataImport() {
   };
 
   const reset = () => { setStep('upload'); setFile(null); setHeaders([]); setBody([]); setResults(null); setDownloaded(false); setError(null); };
-  const fmt = (s: string) => new Intl.DateTimeFormat(i18n.language === 'ar' ? 'ar-SA-u-nu-latn' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(s));
 
   return (
     <>
-      <PageHeader title={t('import.title')} subtitle={t('import.subtitle')} />
       {error && <div className="mb-4"><Alert>{error}</Alert></div>}
 
       {step === 'upload' && (
@@ -290,6 +260,22 @@ export default function DataImport() {
         </div>
       )}
 
+    </>
+  );
+}
+
+function ImportHistory() {
+  const { t, i18n } = useTranslation();
+  const history = useQuery({
+    queryKey: ['import-history'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('import_history').select('*').order('created_at', { ascending: false }).limit(20);
+      if (error) throw error;
+      return data;
+    },
+  });
+  const fmt = (s: string) => new Intl.DateTimeFormat(i18n.language === 'ar' ? 'ar-SA-u-nu-latn' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(s));
+  return (
       <div className="card">
         <div className="p-4 border-b border-line font-semibold">{t('import.history')}</div>
         {history.isLoading ? <div className="p-6 flex justify-center"><Spinner /></div> : !history.data?.length ? <EmptyState title={t('common.noResults')} /> : (
@@ -303,7 +289,7 @@ export default function DataImport() {
                 {history.data.map((h) => (
                   <tr key={h.id}>
                     <td className="td text-xs text-ink-2">{fmt(h.created_at)}</td>
-                    <td className="td" dir="ltr">{h.file_name}</td>
+                    <td className="td" dir="ltr">{h.file_name} <span className="text-ink-3 text-xs">· {t(`import.kinds.${h.kind}`, { defaultValue: h.kind })}</span></td>
                     <td className="td"><Badge tone={h.status === 'imported' ? 'success' : h.status === 'failed' ? 'danger' : 'neutral'}>{h.status}</Badge></td>
                     <td className="td tabular-nums">{h.total_rows}</td><td className="td tabular-nums">{h.imported_rows}</td>
                     <td className="td tabular-nums">{h.skipped_rows}</td><td className="td tabular-nums">{h.failed_rows}</td>
@@ -314,6 +300,25 @@ export default function DataImport() {
           </div>
         )}
       </div>
+  );
+}
+
+export default function DataImport() {
+  const { t } = useTranslation();
+  const [kind, setKind] = useState<'riders' | 'performance'>('performance');
+  return (
+    <>
+      <PageHeader title={t('import.title')} subtitle={t('import.subtitle')} />
+      <div className="inline-flex rounded-lg border border-line bg-surface-card p-1 mb-6">
+        {(['performance', 'riders'] as const).map((k) => (
+          <button key={k} onClick={() => setKind(k)}
+            className={clsx('px-4 h-9 rounded-md text-sm font-medium', kind === k ? 'bg-brand-600 text-white' : 'text-ink-2 hover:text-ink')}>
+            {t(`import.kinds.${k}`)}
+          </button>
+        ))}
+      </div>
+      {kind === 'riders' ? <RiderImport /> : <PerformanceImport />}
+      <ImportHistory />
     </>
   );
 }

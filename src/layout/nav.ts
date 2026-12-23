@@ -12,7 +12,7 @@ export interface NavGroup { key: string; items: NavItem[] }
 export const NAV: NavGroup[] = [
   { key: 'main', items: [{ key: 'dashboard', path: '/', icon: LayoutDashboard, module: 'dashboard' }] },
   { key: 'operations', items: [
-    { key: 'riders', path: '/riders', icon: Bike, module: 'riders', phase: 3 },
+    { key: 'riders', path: '/riders', icon: Bike, module: 'riders' },
     { key: 'orders', path: '/orders', icon: Package, module: 'orders', phase: 3 },
     { key: 'performance', path: '/performance', icon: TrendingUp, module: 'performance', phase: 3 },
     { key: 'cities', path: '/cities', icon: MapPin, module: 'cities', phase: 3 },

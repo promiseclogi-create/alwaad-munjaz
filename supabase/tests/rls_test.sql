@@ -121,5 +121,24 @@ select pg_temp.check(
   'super admin has every permission');
 reset role;
 
+-- 9. performance: riders see only their own rows; aggregates respect RLS
+insert into rider_performance(rider_id, platform_id, work_date, orders_completed, actual_hours)
+select r.id, (select id from delivery_platforms where code='hungerstation'), date '2026-12-01', 20, 8
+  from riders r where r.rider_code in ('TEST-R1','TEST-R2');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from rider_performance) = 1, 'rider sees only own performance');
+select pg_temp.check((select count(*) from performance_by_rider('2026-12-01','2026-12-31')) = 1, 'rider aggregate limited to self');
+do $$ begin
+  insert into rider_performance(rider_id, platform_id, work_date, orders_completed)
+  select id, (select id from delivery_platforms where code='hungerstation'), date '2026-12-02', 999 from riders limit 1;
+  raise exception 'FAIL: rider inserted performance';
+exception when insufficient_privilege then raise notice 'ok  - rider cannot insert performance';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+select pg_temp.check((select sum(orders_completed) from performance_by_rider('2026-12-01','2026-12-31')) = 40, 'ops sees all performance');
+select pg_temp.check((select orders_completed from performance_daily('2026-12-01','2026-12-31')) = 40, 'daily aggregate');
+reset role;
+
 rollback;
 \echo 'ALL RLS TESTS PASSED'
