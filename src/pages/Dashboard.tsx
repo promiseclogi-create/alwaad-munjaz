@@ -136,7 +136,9 @@ export default function Dashboard() {
     const scheduled = d.reduce((a, x) => a + x.working_hours, 0);
     const hours = actual || scheduled;
     const active = table.filter((r) => r.days > 0).length;
-    return { orders, cancelled, hours, actual, scheduled, active, inScope: table.length, days: d.length };
+    // averages divide by rider-days: each day counts only the riders who actually worked that day
+    const riderDays = d.reduce((a, x) => a + x.active_riders, 0);
+    return { orders, cancelled, hours, actual, scheduled, active, riderDays, inScope: table.length, days: d.length };
   }, [daily.data, table]);
 
   const dailySeries = useMemo(() => {
@@ -145,17 +147,17 @@ export default function Dashboard() {
     if (days.length > 400) return [];
     return days.map((day) => {
       const d = map.get(day);
-      return { day: day.slice(5), orders: d?.orders_completed ?? 0, hours: Math.round((d?.actual_hours || d?.working_hours || 0) * 10) / 10, riders: d?.active_riders ?? 0 };
+      return { day: day.slice(5), orders: d?.orders_completed ?? 0, hours: Math.round((d?.actual_hours || d?.working_hours || 0) * 10) / 10, riders: d?.active_riders ?? 0, avg: d?.active_riders ? Math.round((d.orders_completed / d.active_riders) * 10) / 10 : 0 };
     });
   }, [daily.data, range.from, range.to]);
 
   const cityStats = useMemo(() => {
-    const m = new Map<string, { city: string; orders: number; hours: number; riders: number }>();
+    const m = new Map<string, { city: string; orders: number; hours: number; riders: number; riderDays: number }>();
     table.filter((r) => r.days > 0).forEach((r) => {
-      const c = m.get(r.city) ?? { city: r.city, orders: 0, hours: 0, riders: 0 };
-      c.orders += r.orders; c.hours += r.hours; c.riders += 1; m.set(r.city, c);
+      const c = m.get(r.city) ?? { city: r.city, orders: 0, hours: 0, riders: 0, riderDays: 0 };
+      c.orders += r.orders; c.hours += r.hours; c.riders += 1; c.riderDays += r.days; m.set(r.city, c);
     });
-    return [...m.values()].map((c) => ({ ...c, oph: Math.round(ratio(c.orders, c.hours) * 100) / 100 })).sort((a, b) => b.orders - a.orders);
+    return [...m.values()].map((c) => ({ ...c, oph: Math.round(ratio(c.orders, c.hours) * 100) / 100, opd: ratio(c.orders, c.riderDays) })).sort((a, b) => b.orders - a.orders);
   }, [table]);
 
   const worked = table.filter((r) => r.days > 0);
@@ -248,7 +250,8 @@ export default function Dashboard() {
           sub={totals.actual ? t('dash.kpi.actual') : totals.scheduled ? t('dash.kpi.scheduled') : undefined} />
         <Kpi icon={<Gauge className="size-5" />} label={t('dash.kpi.oph')} value={loading ? '…' : totals.hours ? fmt1(avgOph) : '—'} />
         <Kpi icon={<Users className="size-5" />} label={t('dash.kpi.active')} value={loading ? '…' : `${totals.active} / ${totals.inScope}`} sub={t('dash.kpi.activeSub')} />
-        <Kpi icon={<Package className="size-5" />} label={t('dash.kpi.perRider')} value={loading ? '…' : totals.active ? fmtInt(ratio(totals.orders, totals.active)) : '—'} />
+        <Kpi icon={<Package className="size-5" />} label={t('dash.kpi.perRider')} value={loading ? '…' : totals.riderDays ? fmt1(ratio(totals.orders, totals.riderDays)) : '—'}
+          sub={totals.riderDays ? t('dash.kpi.perRiderSub', { h: fmt1(ratio(totals.hours, totals.riderDays)) }) : undefined} />
       </div>
 
       {loading ? <div className="card p-10 flex justify-center"><Spinner /></div> : !hasData ? (
@@ -272,7 +275,7 @@ export default function Dashboard() {
                   <CartesianGrid vertical={false} stroke={GRID} />
                   <XAxis dataKey="day" tick={{ fontSize: 11, fill: AXIS }} tickLine={false} axisLine={{ stroke: GRID }} minTickGap={16} />
                   <YAxis tick={{ fontSize: 11, fill: AXIS }} tickLine={false} axisLine={false} allowDecimals={false} />
-                  <Tooltip cursor={{ fill: 'rgba(29,29,27,0.04)' }} contentStyle={tooltipStyle} formatter={(v) => [fmtInt(Number(v)), t('dash.kpi.orders')]} />
+                  <Tooltip cursor={{ fill: 'rgba(29,29,27,0.04)' }} contentStyle={tooltipStyle} formatter={(v, _k, item) => [`${fmtInt(Number(v))} · ${t('dash.ridersN', { count: item.payload.riders })} · ${t('dash.avgPerRider', { v: fmt1(item.payload.avg) })}`, t('dash.kpi.orders')]} />
                   <Bar isAnimationActive={false} dataKey="orders" fill={SERIES} radius={[4, 4, 0, 0]} maxBarSize={24} />
                 </BarChart>
               </ResponsiveContainer>
@@ -295,7 +298,7 @@ export default function Dashboard() {
                   <XAxis type="number" tick={{ fontSize: 11, fill: AXIS }} tickLine={false} axisLine={false} allowDecimals={false} />
                   <YAxis type="category" dataKey="city" width={110} tick={{ fontSize: 12, fill: '#5F5E5A' }} tickLine={false} axisLine={false} />
                   <Tooltip cursor={{ fill: 'rgba(29,29,27,0.04)' }} contentStyle={tooltipStyle}
-                    formatter={(v, _k, item) => [`${fmtInt(Number(v))} · ${t('dash.kpi.oph')}: ${fmt1(item.payload.oph)} · ${t('dash.ridersN', { count: item.payload.riders })}`, t('dash.kpi.orders')]} />
+                    formatter={(v, _k, item) => [`${fmtInt(Number(v))} · ${t('dash.kpi.oph')}: ${fmt1(item.payload.oph)} · ${t('dash.ridersN', { count: item.payload.riders })} · ${t('dash.avgPerRider', { v: fmt1(item.payload.opd) })}`, t('dash.kpi.orders')]} />
                   <Bar isAnimationActive={false} dataKey="orders" fill={SERIES} radius={[0, 4, 4, 0]} maxBarSize={24} label={{ position: 'right', fontSize: 11, fill: '#5F5E5A', formatter: (v: unknown) => fmtInt(Number(v)) }} />
                 </BarChart>
               </ResponsiveContainer>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoDetectPerf, buildPerfRows, parseDate, parseHours } from '../perfImport';
+import { autoDetectPerf, buildPerfRows, detectKind, mergeStatus, parseDate, parseHours, requiredFields } from '../perfImport';
 
 describe('parsers', () => {
   it('parses dates', () => {
@@ -19,26 +19,52 @@ describe('parsers', () => {
   });
 });
 
-describe('buildPerfRows', () => {
-  const headers = ['Date', 'Rider ID', 'Orders', 'Actual Hours'];
-  const m = autoDetectPerf(headers);
-  it('detects columns', () => expect(m).toEqual({ work_date: 0, rider_code: 1, orders_completed: 2, actual_hours: 3 }));
-  const rows = buildPerfRows([
-    ['2026-12-01', 1000001, 20, '8:00'],
-    ['2026-12-01', 1000001, 5, 2],        // duplicate
-    ['2026-12-02', 9999999, 3, 1],        // unknown rider
-    ['2026-12-03', 1000002, -1, 30],      // bad orders + hours
-    ['2026-12-01', 1000002, 4, 4],        // exists in DB
-    ['2027-01-05', 1000001, 1, 1],        // future
-    ['2026-12-04', 1000002, 9, null],     // no hours -> warning
-  ], m, new Set(['1000001', '1000002']), new Set(['1000002|2026-12-01']), '2026-12-23');
-  it('validates', () => {
-    expect(rows[0]).toMatchObject({ work_date: '2026-12-01', rider_code: '1000001', orders_completed: 20, actual_hours: 8, errors: [] });
-    expect(rows[1].errors).toEqual(['duplicate_in_file']);
+describe('HungerStation two-file import', () => {
+  const known = new Set(['4416864', '2448124']);
+  it('recognises the orders file by its columns', () => {
+    const m = autoDetectPerf(['Rider Id', 'Completed Deliveries']);
+    expect(m).toEqual({ rider_code: 0, orders_completed: 1 });
+    expect(detectKind(m)).toBe('orders');
+    expect(requiredFields('orders', true)).toEqual(['rider_code', 'orders_completed']);
+    const rows = buildPerfRows([[4416864, 24], [2448124, 18], [9999999, 3]], m, 'orders', '2026-12-22', known, '2026-12-23');
+    expect(rows[0]).toMatchObject({ work_date: '2026-12-22', rider_code: '4416864', orders_completed: 24, actual_hours: null, errors: [] });
     expect(rows[2].errors).toEqual(['unknown_rider']);
-    expect(rows[3].errors).toEqual(expect.arrayContaining(['invalid_orders', 'invalid_hours']));
-    expect(rows[4].errors).toEqual(['already_exists']);
-    expect(rows[5].errors).toEqual(['future_date']);
-    expect(rows[6]).toMatchObject({ errors: [], warnings: ['no_hours'] });
+  });
+  it('recognises the hours file by its columns', () => {
+    const m = autoDetectPerf(['Rider Id', 'Actual Working Hours']);
+    expect(detectKind(m)).toBe('hours');
+    const rows = buildPerfRows([[2448124, 16.49], [4416864, '']], m, 'hours', '2026-12-22', known, '2026-12-23');
+    expect(rows[0]).toMatchObject({ actual_hours: 16.49, orders_completed: null, errors: [] });
+    expect(rows[1].errors).toEqual(['missing_hours']);
+  });
+  it('needs a day when the file has no date column', () => {
+    const m = autoDetectPerf(['Rider Id', 'Completed Deliveries']);
+    expect(buildPerfRows([[4416864, 1]], m, 'orders', null, known)[0].errors).toEqual(['missing_date']);
+    expect(buildPerfRows([[4416864, 1]], m, 'orders', '2027-02-01', known, '2026-12-23')[0].errors).toEqual(['future_date']);
+  });
+  it('adds together several rows for the same rider and day', () => {
+    const m = autoDetectPerf(['Rider Id', 'Actual Working Hours']);
+    const rows = buildPerfRows([[2448124, 4.5], [2448124, 3.25]], m, 'hours', '2026-12-22', known, '2026-12-23');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actual_hours: 7.75, lines: [2, 3], warnings: ['merged_rows'] });
+  });
+  it('reads a combined file with dates', () => {
+    const m = autoDetectPerf(['Date', 'Rider ID', 'Orders', 'Actual Hours']);
+    expect(detectKind(m)).toBe('combined');
+    const rows = buildPerfRows([['2026-12-01', 4416864, 20, '8:00'], ['31/02/2026', 4416864, 1, 1]], m, 'combined', null, known, '2026-12-23');
+    expect(rows[0]).toMatchObject({ work_date: '2026-12-01', orders_completed: 20, actual_hours: 8, errors: [] });
+    expect(rows[1].errors).toEqual(['invalid_date']);
+  });
+});
+
+describe('mergeStatus', () => {
+  const row = { orders_completed: 15, orders_cancelled: null, working_hours: null, actual_hours: 9.5 };
+  const empty = { orders_completed: null, orders_cancelled: null, working_hours: null, actual_hours: null };
+  it('classifies', () => {
+    expect(mergeStatus(row, 'orders', undefined)).toBe('new');
+    expect(mergeStatus(row, 'hours', { ...empty, orders_completed: 15 })).toBe('fill');
+    expect(mergeStatus(row, 'orders', { ...empty, orders_completed: 15 })).toBe('same');
+    expect(mergeStatus(row, 'orders', { ...empty, orders_completed: 14 })).toBe('conflict');
+    expect(mergeStatus(row, 'hours', { ...empty, orders_completed: 14, actual_hours: 9.5 })).toBe('same');
   });
 });

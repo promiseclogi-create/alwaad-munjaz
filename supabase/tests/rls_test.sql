@@ -140,5 +140,52 @@ select pg_temp.check((select sum(orders_completed) from performance_by_rider('20
 select pg_temp.check((select orders_completed from performance_daily('2026-12-01','2026-12-31')) = 40, 'daily aggregate');
 reset role;
 
+-- 10. two-file daily import: orders file then hours file merge into one day
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+create temp table _imp as select
+  (select id from delivery_platforms where code='hungerstation') as plat,
+  (select id from riders where rider_code='TEST-R1') as r1,
+  (select id from riders where rider_code='TEST-R2') as r2;
+grant select on _imp to authenticated;
+select pg_temp.check((select (import_performance('orders', plat, null,
+    jsonb_build_array(jsonb_build_object('rider_id', r1, 'work_date', '2026-12-10', 'orders_completed', 15),
+                      jsonb_build_object('rider_id', r2, 'work_date', '2026-12-10', 'orders_completed', 0)))->>'inserted')::int from _imp) = 2,
+  'orders file inserts new days');
+select pg_temp.check((select actual_hours is null from rider_performance p, _imp where p.rider_id = r1 and work_date = '2026-12-10'),
+  'orders file leaves hours empty');
+select pg_temp.check((select (import_performance('hours', plat, null,
+    jsonb_build_array(jsonb_build_object('rider_id', r1, 'work_date', '2026-12-10', 'actual_hours', 9.5)))->>'filled')::int from _imp) = 1,
+  'hours file completes the same day');
+select pg_temp.check((select orders_completed = 15 and actual_hours = 9.5 from rider_performance p, _imp where p.rider_id = r1 and work_date = '2026-12-10'),
+  'day has both orders and hours');
+select pg_temp.check((select (import_performance('orders', plat, null,
+    jsonb_build_array(jsonb_build_object('rider_id', r1, 'work_date', '2026-12-10', 'orders_completed', 15)))->>'unchanged')::int from _imp) = 1,
+  're-importing same numbers changes nothing');
+select pg_temp.check((select (import_performance('orders', plat, null,
+    jsonb_build_array(jsonb_build_object('rider_id', r1, 'work_date', '2026-12-10', 'orders_completed', 99)))->>'conflicts')::int from _imp) = 1,
+  'different numbers are reported, not overwritten');
+select pg_temp.check((select orders_completed = 15 from rider_performance p, _imp where p.rider_id = r1 and work_date = '2026-12-10'),
+  'saved value kept after conflict');
+select pg_temp.check((select (import_performance('orders', plat, null,
+    jsonb_build_array(jsonb_build_object('rider_id', r1, 'work_date', '2026-12-10', 'orders_completed', 16)), true)->>'replaced')::int from _imp) = 1,
+  'explicit replace updates the value');
+-- averages: rider 2 had 0 orders and no hours that day, so does not count as working
+select pg_temp.check((select active_riders from performance_daily('2026-12-10','2026-12-10')) = 1,
+  'riders with nothing that day are not counted as working');
+select pg_temp.check((select days_worked from performance_by_rider('2026-12-10','2026-12-10') where rider_code = 'TEST-R2') = 0,
+  'zero day not counted as a worked day');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+do $$ begin
+  perform import_performance('orders', (select plat from _imp), null, '[]'::jsonb);
+  raise exception 'FAIL: accountant imported performance';
+exception when insufficient_privilege then raise notice 'ok  - accountant cannot import performance';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+select pg_temp.check((select last_orders_date = '2026-12-10' and last_hours_date = '2026-12-10' from performance_coverage((select plat from _imp))),
+  'coverage shows latest imported day');
+reset role;
+
 rollback;
 \echo 'ALL RLS TESTS PASSED'
