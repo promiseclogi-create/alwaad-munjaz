@@ -114,15 +114,19 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
   const [uploading, setUploading] = useState(false);
   const [adjFor, setAdjFor] = useState<Line | null>(null);
   const [stmtFor, setStmtFor] = useState<Line | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const locked = period.status === 'approved' || period.status === 'paid';
   const canCalc = can('payroll', 'create') && !locked;
   const canEditLine = (can('payroll', 'edit') || can('payroll', 'create')) && !locked;
+  const lineLocked = (l: Line) => locked || !!l.approved_at;
+  const canSelect = can('payroll', 'approve') && !locked;
+  const selectable = (l: Line) => canSelect && !l.approved_at && !l.issue && l.base_amount !== null;
 
   const lines = useQuery({ queryKey: ['payroll-lines', period.id], queryFn: async () => {
     const { data, error } = await supabase.from('payroll_lines').select('*').eq('period_id', period.id); if (error) throw error;
     return (data as Line[]).map((l) => ({ ...l, avg_distance_km: l.avg_distance_km === null ? null : Number(l.avg_distance_km), base_amount: l.base_amount === null ? null : Number(l.base_amount), additions: Number(l.additions), deductions: Number(l.deductions), net_amount: Number(l.net_amount) }));
   } });
-  const flags = useQuery({ queryKey: ['payroll-sig-flags', period.id], enabled: locked, queryFn: async () => {
+  const flags = useQuery({ queryKey: ['payroll-sig-flags', period.id], queryFn: async () => {
     const { data, error } = await supabase.rpc('payroll_signature_flags', { p_period: period.id }); if (error) throw error;
     return new Map((data as { line_id: string; rider_signed_at: string | null; admin_signed_at: string | null }[]).map((f) => [f.line_id, f]));
   } });
@@ -162,18 +166,24 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
   });
   const approve = () => run('approve', async () => { const { error } = await supabase.rpc('approve_payroll', { p_period: period.id }); if (error) throw error; });
   const markPaid = () => run('paid', async () => { const { error } = await supabase.from('payroll_periods').update({ status: 'paid' }).eq('id', period.id); if (error) throw error; });
+  const approveSelected = () => run('approveSel', async () => {
+    const { data, error } = await supabase.rpc('approve_payroll_lines', { p_lines: [...selected], p_approve: true }); if (error) throw error;
+    setSelected(new Set());
+    setInfo(t('payroll.approvedSelected', { count: data as number }));
+  });
   const releaseAll = () => run('release', async () => {
-    const ids = (lines.data ?? []).filter((l) => !l.released_at).map((l) => l.id);
+    const ids = (lines.data ?? []).filter((l) => lineLocked(l) && !l.released_at).map((l) => l.id);
     const { data, error } = await supabase.rpc('release_payroll_statements', { p_lines: ids, p_release: true }); if (error) throw error;
     setInfo(t('statement.admin.releasedAll', { count: data as number }));
   });
   const transferAll = () => run('transfer', async () => {
-    const ids = (lines.data ?? []).filter((l) => l.transfer_status !== 'transferred').map((l) => l.id);
+    const ids = (lines.data ?? []).filter((l) => lineLocked(l) && l.transfer_status !== 'transferred').map((l) => l.id);
     const { data, error } = await supabase.rpc('set_payroll_transfer', { p_lines: ids, p_transferred: true, p_note: null }); if (error) throw error;
     setInfo(t('statement.admin.transferredAll', { count: data as number }));
   });
-  const unreleased = (lines.data ?? []).filter((l) => !l.released_at).length;
-  const untransferred = (lines.data ?? []).filter((l) => l.transfer_status !== 'transferred').length;
+  const unreleased = (lines.data ?? []).filter((l) => lineLocked(l) && !l.released_at).length;
+  const untransferred = (lines.data ?? []).filter((l) => lineLocked(l) && l.transfer_status !== 'transferred').length;
+  const approvedCount = (lines.data ?? []).filter((l) => l.approved_at).length;
   const saveLine = (id: string, patch: Partial<Line>) => run('line', async () => { const { error } = await supabase.from('payroll_lines').update(patch).eq('id', id); if (error) throw error; });
 
   // monthly average distance from a file: Rider Id + average distance
@@ -191,6 +201,7 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
       const km = Number(String(row[kmCol] ?? '').replace(',', '.'));
       const line = lineByRider.get(byCode.get(code) ?? '');
       if (!line || !Number.isFinite(km) || km < 0 || km > 100) { bad.push(code); continue; }
+      if (line.approved_at) continue;
       const { error } = await supabase.from('payroll_lines').update({ avg_distance_km: Math.round(km * 100) / 100 }).eq('id', line.id);
       if (error) throw error; ok++;
     }
@@ -222,8 +233,9 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
           {canCalc && <Button variant="secondary" loading={busy === 'calc'} icon={<Calculator className="size-4" />} onClick={() => void calculate()}>{t('payroll.calculate')}</Button>}
           {can('payroll', 'approve') && period.status === 'calculated' && <Button loading={busy === 'approve'} disabled={sum.issues > 0} icon={<BadgeCheck className="size-4" />} onClick={() => void approve()}>{t('payroll.approve')}</Button>}
           {can('payroll', 'approve') && period.status === 'approved' && <Button variant="secondary" loading={busy === 'paid'} onClick={() => void markPaid()}>{t('payroll.markPaid')}</Button>}
-          {locked && can('payroll', 'approve') && unreleased > 0 && <Button loading={busy === 'release'} icon={<Send className="size-4" />} onClick={() => void releaseAll()}>{t('statement.admin.releaseAll', { count: unreleased })}</Button>}
-          {locked && can('payroll', 'edit') && untransferred > 0 && <Button variant="secondary" loading={busy === 'transfer'} icon={<Banknote className="size-4" />} onClick={() => void transferAll()}>{t('statement.admin.transferAll', { count: untransferred })}</Button>}
+          {canSelect && selected.size > 0 && <Button loading={busy === 'approveSel'} disabled={period.status !== 'calculated'} title={period.status !== 'calculated' ? t('payroll.calcFirst') : undefined} icon={<BadgeCheck className="size-4" />} onClick={() => void approveSelected()}>{t('payroll.approveSelected', { count: selected.size })}</Button>}
+          {can('payroll', 'approve') && unreleased > 0 && <Button loading={busy === 'release'} icon={<Send className="size-4" />} onClick={() => void releaseAll()}>{t('statement.admin.releaseAll', { count: unreleased })}</Button>}
+          {can('payroll', 'edit') && untransferred > 0 && <Button variant="secondary" loading={busy === 'transfer'} icon={<Banknote className="size-4" />} onClick={() => void transferAll()}>{t('statement.admin.transferAll', { count: untransferred })}</Button>}
           {can('payroll', 'export') && <Button variant="secondary" icon={<Download className="size-4" />} onClick={exportCsv}>CSV</Button>}
         </div>
       </div>
@@ -233,7 +245,8 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
       {coverage.data && coverage.data.days < coverage.data.inMonth && !locked && (
         <div className="mb-4"><Alert tone="warning">{t('payroll.coverageWarn', { days: coverage.data.days, total: coverage.data.inMonth })}</Alert></div>
       )}
-      {locked && unreleased > 0 && <div className="mb-4"><Alert tone="info">{t('statement.admin.hiddenHint', { count: unreleased })}</Alert></div>}
+      {!locked && approvedCount > 0 && <div className="mb-4"><Alert tone="info">{t('payroll.someApproved', { count: approvedCount, total: lines.data?.length ?? 0 })}</Alert></div>}
+      {unreleased > 0 && <div className="mb-4"><Alert tone="info">{t('statement.admin.hiddenHint', { count: unreleased })}</Alert></div>}
       {period.status === 'draft' && (lines.data?.length ?? 0) > 0 && <div className="mb-4"><Alert tone="info">{t('payroll.needsRecalc')}</Alert></div>}
 
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-5 mb-6">
@@ -260,6 +273,9 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
           <div className="overflow-x-auto max-h-[600px]">
             <table className="w-full">
               <thead className="sticky top-0 z-10"><tr>
+                {canSelect && <th className="th w-8"><input type="checkbox" aria-label={t('payroll.selectAll')} className="size-4 accent-brand-600"
+                  checked={rows.some(selectable) && rows.filter(selectable).every((l) => selected.has(l.id))}
+                  onChange={(e) => setSelected(e.target.checked ? new Set(rows.filter(selectable).map((l) => l.id)) : new Set())} /></th>}
                 <th className="th">{t('dash.table.riderId')}</th><th className="th">{t('dash.table.name')}</th><th className="th">{t('payroll.system')}</th>
                 <th className="th">{t('payroll.avgKm')}</th><th className="th">{t('payroll.orders')}</th><th className="th">{t('payroll.base')}</th>
                 <th className="th">{t('payroll.additions')}</th><th className="th">{t('payroll.deductions')}</th><th className="th">{t('payroll.net')}</th><th className="th">{t('statement.admin.col')}</th><th className="th">{t('payroll.notes')}</th>
@@ -268,16 +284,20 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
                 {rows.map((l) => {
                   const r = riderOf(l.rider_id); const s = sysOf(l.system_id); const b = bandOf(l.band_id);
                   return (
-                    <tr key={l.id} className={clsx(l.issue && 'bg-warning-soft/40')}>
+                    <tr key={l.id} className={clsx(l.issue && 'bg-warning-soft/40', l.approved_at && 'bg-success-soft/40')}>
+                      {canSelect && <td className="td">{l.approved_at ? <BadgeCheck className="size-4 text-success" aria-label={t('payroll.lineApproved')} /> : (
+                        <input type="checkbox" aria-label={t('payroll.selectRider')} className="size-4 accent-brand-600" disabled={!selectable(l)} checked={selected.has(l.id)}
+                          onChange={(e) => setSelected((old) => { const n = new Set(old); if (e.target.checked) n.add(l.id); else n.delete(l.id); return n; })} />)}</td>}
                       <td className="td tabular-nums" dir="ltr">{r?.rider_code}</td>
                       <td className="td text-sm">{r ? (lang === 'ar' ? (r.full_name_ar || r.full_name) : r.full_name) : '—'}</td>
                       <td className="td text-sm">
                         {s ? localized(s, lang) : '—'}
                         {s?.uses_distance && b && <div className="text-xs text-ink-2">{localized(b, lang)}</div>}
                         {l.issue && <div><Badge tone="warning">{t(`payroll.issue.${l.issue}`)}</Badge></div>}
+                        {l.approved_at && !locked && <div><Badge tone="success">{t('payroll.lineApproved')}</Badge></div>}
                       </td>
                       <td className="td">
-                        {s?.uses_distance ? (canEditLine
+                        {s?.uses_distance ? (canEditLine && !l.approved_at
                           ? <NumCell value={l.avg_distance_km} step="0.01" onSave={(v) => void saveLine(l.id, { avg_distance_km: v })} />
                           : <span className="tabular-nums">{l.avg_distance_km ?? '—'}</span>) : <span className="text-ink-3">—</span>}
                       </td>
@@ -291,15 +311,15 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
                       {(() => { const f = flags.data?.get(l.id); return (
                         <td className="td">
                           <button type="button" onClick={() => setStmtFor(l)} className="flex flex-wrap items-center gap-1 text-start" title={t('statement.admin.open')}>
-                            {locked && <Badge tone={l.released_at ? 'success' : 'neutral'}>{l.released_at ? t('statement.admin.released') : t('statement.admin.notReleased')}</Badge>}
-                            {locked && <Badge tone={l.transfer_status === 'transferred' ? 'success' : 'warning'}>{t(`statement.transfer.${l.transfer_status ?? 'not_transferred'}`)}</Badge>}
-                            {!locked && <span className="text-sm text-brand-600 underline">{t('statement.admin.preview')}</span>}
+                            {lineLocked(l) && <Badge tone={l.released_at ? 'success' : 'neutral'}>{l.released_at ? t('statement.admin.released') : t('statement.admin.notReleased')}</Badge>}
+                            {lineLocked(l) && <Badge tone={l.transfer_status === 'transferred' ? 'success' : 'warning'}>{t(`statement.transfer.${l.transfer_status ?? 'not_transferred'}`)}</Badge>}
+                            {!lineLocked(l) && <span className="text-sm text-brand-600 underline">{t('statement.admin.preview')}</span>}
                             <span className={clsx('inline-flex', f?.rider_signed_at ? 'text-success' : 'text-ink-3')} title={t('statement.sig.rider')}><PenLine className="size-4" /></span>
                             <span className={clsx('inline-flex', f?.admin_signed_at ? 'text-success' : 'text-ink-3')} title={t('statement.sig.admin')}><BadgeCheck className="size-4" /></span>
                             <Eye className="size-4 text-brand-600" />
                           </button>
                         </td>); })()}
-                      <td className="td">{canEditLine ? <TextCell value={l.notes ?? ''} onSave={(v) => void saveLine(l.id, { notes: v || null })} /> : <span className="text-sm">{l.notes ?? ''}</span>}</td>
+                      <td className="td">{canEditLine && !l.approved_at ? <TextCell value={l.notes ?? ''} onSave={(v) => void saveLine(l.id, { notes: v || null })} /> : <span className="text-sm">{l.notes ?? ''}</span>}</td>
                     </tr>
                   );
                 })}
@@ -310,8 +330,8 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
       </div>
       {uploading && <PayrollUploadModal period={period} riders={riders.data ?? []} lines={lines.data ?? []} onClose={() => setUploading(false)}
         onDone={async (msg) => { setUploading(false); await refresh(); if (canCalc) await calculate(); setInfo(msg); }} />}
-      {stmtFor && <StatementModal locked={locked} line={lines.data?.find((l) => l.id === stmtFor.id) ?? stmtFor} onClose={() => setStmtFor(null)} onChanged={refresh} />}
-      {adjFor && <AdjustmentsModal line={adjFor} rider={riderOf(adjFor.rider_id)} system={sysOf(adjFor.system_id)} editable={canEditLine} onClose={() => setAdjFor(null)} onChanged={refresh} />}
+      {stmtFor && <StatementModal locked={locked || !!(lines.data?.find((l) => l.id === stmtFor.id) ?? stmtFor).approved_at} monthLocked={locked} line={lines.data?.find((l) => l.id === stmtFor.id) ?? stmtFor} onClose={() => setStmtFor(null)} onChanged={refresh} />}
+      {adjFor && <AdjustmentsModal line={adjFor} rider={riderOf(adjFor.rider_id)} system={sysOf(adjFor.system_id)} editable={canEditLine && !adjFor.approved_at} onClose={() => setAdjFor(null)} onChanged={refresh} />}
     </>
   );
 }
@@ -325,7 +345,9 @@ function PayrollUploadModal({ period, riders, lines, onClose, onDone }: { period
   const [error, setError] = useState<string | null>(null);
   const known = useMemo(() => new Set(riders.map((r) => r.rider_code)), [riders]);
   const rows = useMemo(() => (file ? readPayrollFile(file.body, plan, known) : []), [file, plan, known]);
-  const ok = rows.filter((r) => !r.errors.length);
+  const approvedIds = useMemo(() => { const byId = new Map(riders.map((r) => [r.id, r.rider_code])); return new Set(lines.filter((l) => l.approved_at).map((l) => byId.get(l.rider_id))); }, [riders, lines]);
+  const skipped = rows.filter((r) => !r.errors.length && approvedIds.has(r.rider_code)).length;
+  const ok = rows.filter((r) => !r.errors.length && !approvedIds.has(r.rider_code));
   const hasRider = plan.some((p) => p.role === 'rider');
 
   const onFile = async (f: File) => {
@@ -401,7 +423,8 @@ function PayrollUploadModal({ period, riders, lines, onClose, onDone }: { period
             ))}
           </div>
           {!hasRider && <p className="text-xs text-danger mt-2">{t('payroll.upload.needRider')}</p>}
-          <p className="text-sm mt-4">{t('payroll.upload.summary', { ok: ok.length, bad: rows.length - ok.length })}</p>
+          <p className="text-sm mt-4">{t('payroll.upload.summary', { ok: ok.length, bad: rows.length - ok.length - skipped })}</p>
+          {skipped > 0 && <p className="text-xs text-ink-2">{t('payroll.upload.skippedApproved', { count: skipped })}</p>}
           {ok.length > 0 && (
             <div className="mt-3 overflow-x-auto rounded-lg border border-line">
               <div className="text-xs text-ink-2 px-3 pt-2">{t('payroll.upload.previewTitle')}</div>
@@ -431,7 +454,7 @@ function PayrollUploadModal({ period, riders, lines, onClose, onDone }: { period
   );
 }
 
-function StatementModal({ line, locked, onClose, onChanged }: { line: Line; locked: boolean; onClose: () => void; onChanged: () => Promise<unknown> }) {
+function StatementModal({ line, locked, monthLocked, onClose, onChanged }: { line: Line; locked: boolean; monthLocked: boolean; onClose: () => void; onChanged: () => Promise<unknown> }) {
   const { t } = useTranslation();
   const { can } = useAuth();
   const qc = useQueryClient();
@@ -449,6 +472,11 @@ function StatementModal({ line, locked, onClose, onChanged }: { line: Line; lock
   return (
     <Modal open wide onClose={onClose} title={t('statement.title')} footer={<Button variant="secondary" onClick={onClose}>{t('common.close')}</Button>}>
       {!locked && <div className="no-print mb-4"><Alert tone="info">{t('statement.admin.previewHint')}</Alert></div>}
+      {locked && !monthLocked && can('payroll', 'approve') && !line.released_at && line.transfer_status !== 'transferred' && (
+        <div className="no-print mb-3 flex justify-end">
+          <Button size="sm" variant="ghost" loading={busy === 'unappr'} onClick={() => void call('unappr', 'approve_payroll_lines', { p_lines: [line.id], p_approve: false })}>{t('payroll.unapprove')}</Button>
+        </div>
+      )}
       {locked && <div className="no-print grid gap-3 sm:grid-cols-2 mb-5">
         <div className="rounded-xl border border-line p-3">
           <div className="text-sm font-semibold mb-1 flex items-center gap-1.5"><FileText className="size-4" />{t('statement.admin.visibility')}</div>

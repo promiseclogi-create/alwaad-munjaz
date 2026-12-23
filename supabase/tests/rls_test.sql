@@ -404,5 +404,44 @@ select pg_temp.check((select system_id is not null and base_amount is not null a
   where r.rider_code='TEST-R3' and l.period_id = (select id from payroll_periods where month='2026-09-01')), 'first system applies to months before it was set');
 reset role;
 
+-- 16. approve selected riders
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into payroll_periods (month) values ('2026-08-01');
+insert into payroll_lines (period_id, rider_id, orders_override)
+select (select id from payroll_periods where month='2026-08-01'), id, 4 from riders where rider_code in ('TEST-R1','TEST-R3');
+select calculate_payroll((select id from payroll_periods where month='2026-08-01'));
+select pg_temp.check(approve_payroll_lines(array(select l.id from payroll_lines l join riders r on r.id=l.rider_id join payroll_periods p on p.id=l.period_id where p.month='2026-08-01' and r.rider_code='TEST-R1'), true) = 1, 'approve one rider');
+do $$ begin
+  update payroll_lines set notes = 'x' where id = (select l.id from payroll_lines l join riders r on r.id=l.rider_id join payroll_periods p on p.id=l.period_id where p.month='2026-08-01' and r.rider_code='TEST-R1');
+  raise exception 'FAIL: approved rider edited';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - approved rider is locked'; end $$;
+do $$ begin
+  insert into payroll_adjustments (line_id, kind, category, amount) select l.id, 'bonus', 'bonus', 5 from payroll_lines l join riders r on r.id=l.rider_id join payroll_periods p on p.id=l.period_id where p.month='2026-08-01' and r.rider_code='TEST-R1';
+  raise exception 'FAIL: bonus on approved rider';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - no bonus on approved rider'; end $$;
+update payroll_lines set notes = 'still open' where id = (select l.id from payroll_lines l join riders r on r.id=l.rider_id join payroll_periods p on p.id=l.period_id where p.month='2026-08-01' and r.rider_code='TEST-R3');
+select pg_temp.check((select l.notes from payroll_lines l join riders r on r.id=l.rider_id join payroll_periods p on p.id=l.period_id where p.month='2026-08-01' and r.rider_code='TEST-R3') = 'still open', 'other riders stay editable');
+select calculate_payroll((select id from payroll_periods where month='2026-08-01'));
+select pg_temp.check(release_payroll_statements(array(select l.id from payroll_lines l join riders r on r.id=l.rider_id join payroll_periods p on p.id=l.period_id where p.month='2026-08-01' and r.rider_code='TEST-R1'), true) = 1, 'finalize approved rider in an open month');
+do $$ begin
+  perform release_payroll_statements(array(select l.id from payroll_lines l join riders r on r.id=l.rider_id join payroll_periods p on p.id=l.period_id where p.month='2026-08-01' and r.rider_code='TEST-R3'), true);
+  raise exception 'FAIL: finalized unapproved rider';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - unapproved rider cannot be finalized'; end $$;
+do $$ begin
+  perform approve_payroll_lines(array(select l.id from payroll_lines l join riders r on r.id=l.rider_id join payroll_periods p on p.id=l.period_id where p.month='2026-08-01' and r.rider_code='TEST-R1'), false);
+  raise exception 'FAIL: unapproved finalized';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - finalized rider cannot be unapproved'; end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+do $$ begin
+  perform approve_payroll_lines(array(select id from payroll_lines), true);
+  raise exception 'FAIL: accountant approved';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - approving riders needs payroll approve'; end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from my_payroll_statements() where month = '2026-08-01') = 1, 'rider sees statement approved alone');
+select pg_temp.check((select count(*) from payroll_periods where month = '2026-08-01') = 1, 'rider sees that month');
+reset role;
+
 rollback;
 \echo 'ALL RLS TESTS PASSED'

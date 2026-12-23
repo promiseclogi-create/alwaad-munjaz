@@ -12,7 +12,7 @@ export interface StatementData {
   line_id: string; month: string; period_status: string; rider_code: string; rider_name: string;
   system_ar: string | null; system_en: string | null; uses_distance: boolean | null; orders: number; avg_distance_km: number | null;
   band_ar: string | null; band_en: string | null; base_amount: number | null; additions: number; deductions: number; net_amount: number;
-  released_at: string | null; transfer_status: 'transferred' | 'not_transferred'; transferred_at: string | null; transfer_note: string | null;
+  approved: boolean; released_at: string | null; transfer_status: 'transferred' | 'not_transferred'; transferred_at: string | null; transfer_note: string | null;
   adjustments: { kind: 'bonus' | 'deduction'; category: string; label: string | null; amount: number; waived: boolean }[];
   signatures: Partial<Record<'rider' | 'admin', { image: string; name: string; signed_at: string }>>;
 }
@@ -133,7 +133,7 @@ export default function Statement({ lineId, signAs, onSigned }: { lineId: string
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><div className="text-xs text-ink-2">{t('statement.rider')}</div><div className="text-lg font-semibold" dir="auto">{d.rider_name}</div><div className="text-sm text-ink-2 tabular-nums" dir="ltr">{t('dash.table.riderId')}: {d.rider_code}</div></div>
             <div className="flex flex-wrap gap-2">
-              {!['approved', 'paid'].includes(d.period_status) && <Badge tone="neutral">{t('statement.draft')}</Badge>}
+              {!d.approved && <Badge tone="neutral">{t('statement.draft')}</Badge>}
               <Badge tone={d.transfer_status === 'transferred' ? 'success' : 'warning'}>{t(`statement.transfer.${d.transfer_status}`)}</Badge>
               {d.signatures.admin && <Badge tone="brand"><span className="inline-flex items-center gap-1"><BadgeCheck className="size-3.5" />{t('statement.verified')}</span></Badge>}
             </div>
