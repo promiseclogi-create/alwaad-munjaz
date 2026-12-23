@@ -161,6 +161,22 @@ const ar: Dict = {
     confirm: 'استيراد {{count}} صف',
     result: { inserted: 'أيام جديدة أضيفت', filled: 'أيام اكتملت أو تحدثت', skipped: 'بقيت دون تغيير', conflictsNote: '{{count}} صف أرقامه مختلفة عن المحفوظ ولم يتم تغييره. أعد استيراد الملف وفعّل "استبدال" إذا كان الملف الجديد هو الصحيح.' },
   },
+  employees: {
+    subtitle: '{{count}} موظف', add: 'إضافة موظف', search: 'ابحث بالرقم أو الاسم أو الإقامة أو الجوال أو المسمى',
+    allDepartments: 'كل الأقسام', docsOnly: 'وثائق تحتاج متابعة', showThem: 'عرضهم',
+    attention: '{{count}} موظف لديهم إقامة أو جواز منتهي أو ينتهي خلال 60 يومًا.',
+    empty: 'لا يوجد موظفون بعد', emptyBody: 'أضف موظفي المكتب من زر "إضافة موظف". المناديب تتم إدارتهم من صفحة المناديب.',
+    status: { active: 'نشط', on_leave: 'في إجازة', inactive: 'غير نشط', terminated: 'منتهي الخدمة' },
+    doc: { expired: 'منتهية', soon: 'تنتهي قريبًا', ok: 'سارية', missing: 'غير مدخلة' },
+    f: {
+      employee_code: 'رقم الموظف', full_name: 'الاسم (إنجليزي)', full_name_ar: 'الاسم (عربي)', department: 'القسم', job_title: 'المسمى الوظيفي',
+      joining_date: 'تاريخ الالتحاق', nationality: 'الجنسية', national_id: 'رقم الهوية / الإقامة', national_id_expiry: 'انتهاء الإقامة',
+      passport_number: 'رقم الجواز', passport_expiry: 'انتهاء الجواز', phone: 'الجوال', email: 'البريد الإلكتروني', profile_id: 'حساب النظام', notes: 'ملاحظات',
+    },
+    accountHint: 'اربط حساب المستخدم الذي يدخل به الموظف ليتمكن من رؤية سجله.', noAccount: 'بدون حساب',
+    emailInvalid: 'البريد الإلكتروني غير صالح.', dupCode: 'رقم الموظف مستخدم مسبقًا.', dupPassport: 'رقم الجواز مستخدم لموظف آخر.',
+    dupAccount: 'هذا الحساب مرتبط بموظف آخر.',
+  },
   riders: {
     subtitle: '{{count}} مندوب', search: 'ابحث بالرقم أو الاسم أو الإقامة أو الجوال', platform: 'المنصة', bank: 'البنك', needsReview: 'يحتاج مراجعة', reviewNotes: 'ملاحظات المراجعة',
     attention: '{{noCity}} مناديب بدون مدينة و{{review}} عليهم ملاحظة مراجعة.',

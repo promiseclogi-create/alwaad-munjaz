@@ -160,6 +160,22 @@ const en = {
     confirm: 'Import {{count}} rows',
     result: { inserted: 'New days added', filled: 'Days completed or updated', skipped: 'Left unchanged', conflictsNote: '{{count}} rows had different numbers from what is saved and were not changed. Re-import the file and tick "Replace" if the new file is the correct one.' },
   },
+  employees: {
+    subtitle: '{{count}} employees', add: 'Add employee', search: 'Search code, name, Iqama, phone or job title',
+    allDepartments: 'All departments', docsOnly: 'Documents need attention', showThem: 'Show them',
+    attention: '{{count}} employees have an Iqama or passport that is expired or expires within 60 days.',
+    empty: 'No employees yet', emptyBody: 'Add your office staff with "Add employee". Riders are managed on the Riders page.',
+    status: { active: 'Active', on_leave: 'On leave', inactive: 'Inactive', terminated: 'Terminated' },
+    doc: { expired: 'Expired', soon: 'Expires soon', ok: 'Valid', missing: 'Not entered' },
+    f: {
+      employee_code: 'Employee code', full_name: 'Name (English)', full_name_ar: 'Name (Arabic)', department: 'Department', job_title: 'Job title',
+      joining_date: 'Joining date', nationality: 'Nationality', national_id: 'National ID / Iqama', national_id_expiry: 'Iqama expiry',
+      passport_number: 'Passport number', passport_expiry: 'Passport expiry', phone: 'Phone', email: 'Email', profile_id: 'System account', notes: 'Notes',
+    },
+    accountHint: 'Link the user account this employee signs in with, so they can see their own record.', noAccount: 'No account',
+    emailInvalid: 'Email address is not valid.', dupCode: 'This employee code is already used.', dupPassport: 'This passport number is already used by another employee.',
+    dupAccount: 'This account is already linked to another employee.',
+  },
   riders: {
     subtitle: '{{count}} riders', search: 'Search ID, name, Iqama or phone', platform: 'Platform', bank: 'Bank', needsReview: 'Needs review', reviewNotes: 'Review notes',
     attention: '{{noCity}} riders have no city and {{review}} are flagged for review.',

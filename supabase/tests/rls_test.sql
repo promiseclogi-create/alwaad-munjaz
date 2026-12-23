@@ -187,5 +187,33 @@ select pg_temp.check((select last_orders_date = '2026-12-10' and last_hours_date
   'coverage shows latest imported day');
 reset role;
 
+-- 11. employees module
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into employees(employee_code, full_name, national_id, passport_number, profile_id)
+values ('EMP-T1', 'Test Employee', '2000000001', 'P1', '00000000-0000-0000-0000-00000000000e'),
+       ('EMP-T2', 'Other Employee', null, null, null);
+do $$ begin
+  insert into employees(employee_code, full_name, passport_number) values ('EMP-T3', 'Dup', 'P1');
+  raise exception 'FAIL: duplicate passport accepted';
+exception when unique_violation then raise notice 'ok  - duplicate passport rejected';
+end $$;
+do $$ begin
+  insert into employees(employee_code, full_name, national_id) values ('EMP-T4', 'Bad', '12345');
+  raise exception 'FAIL: invalid iqama accepted';
+exception when check_violation then raise notice 'ok  - invalid iqama rejected';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from employees where employee_code like 'EMP-T%') = 2, 'accountant can view employees');
+do $$ begin
+  insert into employees(employee_code, full_name) values ('EMP-X', 'x');
+  raise exception 'FAIL: accountant created employee';
+exception when insufficient_privilege then raise notice 'ok  - accountant cannot create employees';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from employees) = 0, 'rider cannot see employees');
+reset role;
+
 rollback;
 \echo 'ALL RLS TESTS PASSED'

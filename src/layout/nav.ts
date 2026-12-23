@@ -19,7 +19,7 @@ export const NAV: NavGroup[] = [
     { key: 'platforms', path: '/platforms', icon: Store, module: 'platforms', phase: 3 },
   ] },
   { key: 'hr', items: [
-    { key: 'employees', path: '/employees', icon: Users, module: 'employees', phase: 3 },
+    { key: 'employees', path: '/employees', icon: Users, module: 'employees' },
     { key: 'attendance', path: '/attendance', icon: CalendarCheck, module: 'attendance', phase: 3 },
     { key: 'contracts', path: '/contracts', icon: FileSignature, module: 'contracts', phase: 3 },
     { key: 'leave', path: '/leave', icon: CalendarOff, module: 'leave', phase: 3 },

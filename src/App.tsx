@@ -14,6 +14,7 @@ import Roles from './pages/admin/Roles';
 import AuditLogs from './pages/admin/AuditLogs';
 import DataImport from './pages/admin/DataImport';
 import Riders from './pages/riders/Riders';
+import Employees from './pages/hr/Employees';
 
 /** UI guard only. The database enforces the same rule through RLS. */
 function RequirePermission({ module, children }: { module: string; children: ReactNode }) {
@@ -49,6 +50,7 @@ export default function App() {
         <Route path="admin/users" element={<RequirePermission module="users"><Users /></RequirePermission>} />
         <Route path="admin/roles" element={<RequirePermission module="roles"><Roles /></RequirePermission>} />
         <Route path="riders" element={<RequirePermission module="riders"><Riders /></RequirePermission>} />
+        <Route path="employees" element={<RequirePermission module="employees"><Employees /></RequirePermission>} />
         <Route path="admin/import" element={<RequirePermission module="data_import"><DataImport /></RequirePermission>} />
         <Route path="admin/audit" element={<RequirePermission module="audit_logs"><AuditLogs /></RequirePermission>} />
         {PLANNED_ROUTES.map((r) => (
