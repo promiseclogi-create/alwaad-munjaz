@@ -215,5 +215,70 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 select pg_temp.check((select count(*) from employees) = 0, 'rider cannot see employees');
 reset role;
 
+-- 12. payroll: table lookup, distance bands, calculation, approval lock, rider visibility
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into salary_systems (code, name_ar, name_en, uses_distance) values ('t_flat','ث','Flat test', false), ('t_dist','م','Distance test', true);
+insert into salary_bands (system_id, sort_order, name_ar, name_en, min_km, max_km, max_inclusive)
+select id, 0, 'a', 'All', null::numeric, null::numeric, false from salary_systems where code = 't_flat'
+union all select id, 0, 'a', '<5', null, 5, false from salary_systems where code = 't_dist'
+union all select id, 1, 'b', '5-6', 5, 6, true from salary_systems where code = 't_dist'
+union all select id, 2, 'c', '>6', 6, null, false from salary_systems where code = 't_dist';
+-- flat: 1..3 orders = 10 each, then +12 per order (row 3 -> 4 jump)
+insert into salary_table_rows select b.id, v.o, v.a from salary_bands b join salary_systems s on s.id = b.system_id,
+  (values (1,10),(2,20),(3,30),(4,42),(5,54)) v(o,a) where s.code = 't_flat';
+insert into salary_table_rows select b.id, v.o, v.a * (b.sort_order + 1) from salary_bands b join salary_systems s on s.id = b.system_id,
+  (values (1,1),(2,2),(3,3)) v(o,a) where s.code = 't_dist';
+select pg_temp.check(salary_amount((select b.id from salary_bands b join salary_systems s on s.id=b.system_id where s.code='t_flat'), 4) = 42, 'table lookup');
+select pg_temp.check(salary_amount((select b.id from salary_bands b join salary_systems s on s.id=b.system_id where s.code='t_flat'), 8) = 90, 'above last row continues last step');
+select pg_temp.check((select name_en from salary_bands where id = salary_band_for((select id from salary_systems where code='t_dist'), 4.99)) = '<5', 'band below 5');
+select pg_temp.check((select name_en from salary_bands where id = salary_band_for((select id from salary_systems where code='t_dist'), 5)) = '5-6', 'exactly 5 km is middle band');
+select pg_temp.check((select name_en from salary_bands where id = salary_band_for((select id from salary_systems where code='t_dist'), 6)) = '5-6', 'exactly 6 km is middle band');
+select pg_temp.check((select name_en from salary_bands where id = salary_band_for((select id from salary_systems where code='t_dist'), 6.01)) = '>6', 'above 6 km');
+insert into rider_salary_assignments (rider_id, system_id, effective_from)
+select (select id from riders where rider_code='TEST-R1'), id, date '2026-01-01' from salary_systems where code = 't_flat'
+union all select (select id from riders where rider_code='TEST-R2'), id, '2026-01-01' from salary_systems where code = 't_dist';
+insert into rider_performance (rider_id, platform_id, work_date, orders_completed)
+select id, (select id from delivery_platforms where code='hungerstation'), '2026-11-05', 2 from riders where rider_code in ('TEST-R1','TEST-R2');
+insert into payroll_periods (month) values ('2026-11-01');
+select pg_temp.check((select (calculate_payroll((select id from payroll_periods where month='2026-11-01'))->>'issues')::int) = 1, 'distance rider flagged until distance entered');
+select pg_temp.check((select base_amount from payroll_lines l join riders r on r.id=l.rider_id where r.rider_code='TEST-R1') = 20, 'flat system amount');
+do $$ begin
+  perform approve_payroll((select id from payroll_periods where month='2026-11-01'));
+  raise exception 'FAIL: approved with issues';
+exception when raise_exception then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - cannot approve with unresolved riders';
+end $$;
+update payroll_lines set avg_distance_km = 6.5 where rider_id = (select id from riders where rider_code='TEST-R2');
+select pg_temp.check((select status from payroll_periods where month='2026-11-01') = 'draft', 'editing a line sends the month back to draft');
+select pg_temp.check((select (calculate_payroll((select id from payroll_periods where month='2026-11-01'))->>'issues')::int) = 0, 'recalculated without issues');
+select pg_temp.check((select base_amount from payroll_lines l join riders r on r.id=l.rider_id where r.rider_code='TEST-R2') = 6, 'distance band amount');
+reset role;
+-- rider cannot see draft lines
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from payroll_lines) = 0, 'rider sees no payroll before approval');
+reset role;
+-- accountant can calculate but not approve
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+do $$ begin
+  perform approve_payroll((select id from payroll_periods where month='2026-11-01'));
+  raise exception 'FAIL: accountant approved payroll';
+exception when insufficient_privilege then raise notice 'ok  - accountant cannot approve payroll';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select approve_payroll((select id from payroll_periods where month='2026-11-01'));
+select pg_temp.check((select status from payroll_periods where month='2026-11-01') = 'approved', 'super admin approves');
+do $$ begin
+  update payroll_lines set additions = 100 where rider_id = (select id from riders where rider_code='TEST-R1');
+  raise exception 'FAIL: edited approved payroll';
+exception when raise_exception then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - approved payroll is locked';
+end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from payroll_lines) = 1, 'rider sees only own approved line');
+select pg_temp.check((select count(*) from payroll_periods) = 1, 'rider sees the approved month');
+reset role;
+
 rollback;
 \echo 'ALL RLS TESTS PASSED'

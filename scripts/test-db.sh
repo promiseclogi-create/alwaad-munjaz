@@ -21,3 +21,5 @@ done
 for f in "$ROOT"/supabase/migrations/*.sql; do "${PSQL[@]}" -f "$f"; done
 echo "migrations re-applied cleanly"
 "${PSQL[@]}" -f "$ROOT/supabase/tests/rls_test.sql"
+# optional extra checks (e.g. real data loads that are not part of the repo)
+for f in ${EXTRA_SQL:-}; do echo "extra: $f"; "${PSQL[@]}" -f "$f"; done

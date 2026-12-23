@@ -28,7 +28,7 @@ export const NAV: NavGroup[] = [
     { key: 'income', path: '/income', icon: ArrowDownCircle, module: 'income', phase: 4 },
     { key: 'expenses', path: '/expenses', icon: ArrowUpCircle, module: 'expenses', phase: 4 },
     { key: 'advances', path: '/advances', icon: HandCoins, module: 'advances', phase: 4 },
-    { key: 'payroll', path: '/payroll', icon: Wallet, module: 'payroll', phase: 4 },
+    { key: 'payroll', path: '/payroll', icon: Wallet, module: 'payroll' },
     { key: 'finance_reports', path: '/finance-reports', icon: FileBarChart, module: 'finance_reports', phase: 4 },
   ] },
   { key: 'fleet', items: [
