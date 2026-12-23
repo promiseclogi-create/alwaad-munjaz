@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import DeleteImportButton from '../../components/DeleteImportButton';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { downloadText, parseFile } from '../../lib/files';
 import PerformanceImport from './PerformanceImport';
@@ -266,10 +267,12 @@ function RiderImport() {
 
 function ImportHistory() {
   const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const [msg, setMsg] = useState<string | null>(null);
   const history = useQuery({
     queryKey: ['import-history'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('import_history').select('*').order('created_at', { ascending: false }).limit(20);
+      const { data, error } = await supabase.from('import_history').select('*').order('created_at', { ascending: false }).limit(60);
       if (error) throw error;
       return data;
     },
@@ -278,21 +281,25 @@ function ImportHistory() {
   return (
       <div className="card">
         <div className="p-4 border-b border-line font-semibold">{t('import.history')}</div>
+        {msg && <div className="p-4 pb-0"><Alert tone="success">{msg}</Alert></div>}
         {history.isLoading ? <div className="p-6 flex justify-center"><Spinner /></div> : !history.data?.length ? <EmptyState title={t('common.noResults')} /> : (
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead><tr>
                 <th className="th">{t('audit.time')}</th><th className="th">{t('import.file')}</th><th className="th">{t('common.status')}</th>
-                <th className="th">{t('import.summary.total')}</th><th className="th">{t('import.result.imported')}</th><th className="th">{t('import.result.skipped')}</th><th className="th">{t('import.result.failed')}</th>
+                <th className="th">{t('import.summary.total')}</th><th className="th">{t('import.result.imported')}</th><th className="th">{t('import.result.skipped')}</th><th className="th">{t('import.result.failed')}</th><th className="th" />
               </tr></thead>
               <tbody>
                 {history.data.map((h) => (
                   <tr key={h.id}>
                     <td className="td text-xs text-ink-2">{fmt(h.created_at)}</td>
-                    <td className="td" dir="ltr">{h.file_name} <span className="text-ink-3 text-xs">· {t(`import.kinds.${h.kind}`, { defaultValue: h.kind })}</span></td>
-                    <td className="td"><Badge tone={h.status === 'imported' ? 'success' : h.status === 'failed' ? 'danger' : 'neutral'}>{h.status}</Badge></td>
+                    <td className="td" dir="ltr">{h.file_name} <span className="text-ink-3 text-xs">· {t(`import.kinds.${h.kind}`, { defaultValue: h.kind })}</span>{h.column_mapping?.report_date && <span className="text-ink-3 text-xs"> · {h.column_mapping.report_date}</span>}{h.column_mapping?.payroll_month && <span className="text-ink-3 text-xs"> · {String(h.column_mapping.payroll_month).slice(0, 7)}</span>}</td>
+                    <td className="td"><Badge tone={h.status === 'imported' ? 'success' : h.status === 'failed' ? 'danger' : 'neutral'}>{h.status === 'cancelled' ? t('delImport.deleted') : h.status}</Badge></td>
                     <td className="td tabular-nums">{h.total_rows}</td><td className="td tabular-nums">{h.imported_rows}</td>
                     <td className="td tabular-nums">{h.skipped_rows}</td><td className="td tabular-nums">{h.failed_rows}</td>
+                    <td className="td">{h.status !== 'cancelled' && (h.kind === 'performance' || (h.kind === 'other' && h.column_mapping?.payroll_month)) && (
+                      <DeleteImportButton id={h.id} fileName={h.file_name} kind={h.kind === 'performance' ? 'performance' : 'payroll'}
+                        onDone={(m) => { setMsg(m); void qc.invalidateQueries({ queryKey: ['import-history'] }); void qc.invalidateQueries({ queryKey: ['perf'] }); void qc.invalidateQueries({ queryKey: ['payroll-lines'] }); }} />)}</td>
                   </tr>
                 ))}
               </tbody>

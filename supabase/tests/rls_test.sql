@@ -443,5 +443,117 @@ select pg_temp.check((select count(*) from my_payroll_statements() where month =
 select pg_temp.check((select count(*) from payroll_periods where month = '2026-08-01') = 1, 'rider sees that month');
 reset role;
 
+-- 17. finance: ledger, advances, reports, permissions
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into finance_accounts (name, kind, opening_balance, opening_date) values ('Test bank', 'bank', 1000, '2026-07-01');
+insert into income (income_date, category_id, amount, status, received_date, account_id)
+select '2026-07-05', (select id from finance_categories where kind='income' order by sort_order limit 1), 500, 'received', '2026-07-06', (select id from finance_accounts where name='Test bank');
+insert into income (income_date, category_id, amount, status, due_date)
+select '2026-07-10', (select id from finance_categories where kind='income' order by sort_order limit 1), 300, 'outstanding', '2026-08-10';
+insert into expenses (expense_date, category_id, amount, status, paid_date, account_id, is_recurring, recur_every)
+select '2026-07-03', (select id from finance_categories where kind='expense' order by sort_order limit 1), 200, 'paid', '2026-07-03', (select id from finance_accounts where name='Test bank'), true, 'monthly';
+select pg_temp.check((select balance from account_balances() where name='Test bank') = 1300, 'balance = opening + received income - paid expense');
+select pg_temp.check((select count(*) from financial_transactions where source_type='income') = 1, 'outstanding income is not cash yet');
+update income set status = 'received', received_date = '2026-08-12', account_id = (select id from finance_accounts where name='Test bank') where amount = 300;
+select pg_temp.check((select balance from account_balances() where name='Test bank') = 1600, 'receiving income adds to the balance');
+select repeat_expense((select id from expenses where amount = 200 and repeated_from is null));
+select pg_temp.check((select status = 'unpaid' and expense_date = '2026-08-03' from expenses where repeated_from is not null), 'recurring copy is next month and unpaid');
+insert into advances (person_type, rider_id, amount, issue_date, account_id)
+select 'rider', id, 400, '2026-07-15', (select id from finance_accounts where name='Test bank') from riders where rider_code='TEST-R1';
+insert into advance_repayments (advance_id, paid_date, amount, method, account_id)
+select id, '2026-07-30', 150, 'cash', (select id from finance_accounts where name='Test bank') from advances;
+insert into advance_repayments (advance_id, paid_date, amount, method) select id, '2026-08-30', 100, 'salary' from advances;
+select pg_temp.check((select remaining from advance_balances) = 150, 'partial repayments reduce the remaining balance');
+select pg_temp.check((select balance from account_balances() where name='Test bank') = 1350, 'advance out, cash repayment in, salary repayment not cash');
+do $$ begin
+  insert into advance_repayments (advance_id, paid_date, amount) select id, '2026-09-01', 151 from advances;
+  raise exception 'FAIL: overpaid';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - cannot repay more than remaining'; end $$;
+select pg_temp.check((select income = 800 and expenses = 200 from profit_loss_monthly('2026-07-01','2026-07-31')), 'profit and loss by record date');
+select pg_temp.check((select money_in = 1650 and money_out = 600 from cash_flow_monthly('2026-07-01','2026-07-31')), 'cash flow for the month');
+do $$ begin
+  insert into financial_transactions (txn_date, direction, amount, source_type, source_id) values (current_date, 'in', 1, 'income', gen_random_uuid());
+  raise exception 'FAIL: wrote ledger directly';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - the ledger cannot be written directly'; end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from income) = 2, 'accountant sees income');
+do $$ begin
+  delete from income;
+  if (select count(*) from income) > 0 then raise notice 'ok  - accountant cannot delete income'; else raise exception 'FAIL: accountant deleted income'; end if;
+end $$;
+do $$ begin
+  insert into finance_accounts (name) values ('x');
+  raise exception 'FAIL: accountant created account';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - money accounts need settings edit'; end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from advance_balances) = 1 and (select count(*) from advance_repayments) = 2, 'rider sees own advance and repayments');
+select pg_temp.check((select count(*) from income) = 0 and (select count(*) from financial_transactions) = 0, 'rider sees no company money');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+select pg_temp.check((select count(*) from advance_balances) = 0, 'other rider sees no advance');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.check((select count(*) from financial_transactions where source_type='payroll') = 2, 'transferred salaries are money out');
+reset role;
+
+-- 18. delete a payroll month (super admin, typed confirmation)
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+do $$ begin
+  perform delete_payroll_month((select id from payroll_periods where month='2026-11-01'), '2026-11');
+  raise exception 'FAIL: accountant deleted month';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - only super admin deletes a month'; end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+do $$ begin
+  perform delete_payroll_month((select id from payroll_periods where month='2026-11-01'), '2026-10');
+  raise exception 'FAIL: wrong confirmation accepted';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - wrong confirmation refused'; end $$;
+select pg_temp.check((delete_payroll_month((select id from payroll_periods where month='2026-11-01'), '2026-11')->>'signatures')::int = 2, 'approved, signed month deleted');
+select pg_temp.check(not exists (select 1 from payroll_periods where month='2026-11-01'), 'month gone');
+select pg_temp.check((select count(*) from financial_transactions where source_type='payroll') = 0, 'its salary money-out entries gone');
+select pg_temp.check(exists (select 1 from audit_logs where action='delete_payroll_month'), 'deletion is in the audit log');
+reset role;
+
+-- 19. delete uploaded files
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into import_history (id, kind, file_name, status, column_mapping) values
+  ('00000000-0000-0000-0000-0000000000f1', 'performance', 'orders.csv', 'imported',
+   jsonb_build_object('orders', jsonb_build_object('rider','Rider Id'), 'hours', null, 'platform_id', (select id from delivery_platforms where code='hungerstation'), 'report_date', '2026-06-10'));
+select import_performance('orders', (select id from delivery_platforms where code='hungerstation'), '00000000-0000-0000-0000-0000000000f1',
+  jsonb_build_array(jsonb_build_object('rider_id', (select id from riders where rider_code='TEST-R1'), 'work_date', '2026-06-10', 'orders_completed', 12)));
+select import_performance('hours', (select id from delivery_platforms where code='hungerstation'), null,
+  jsonb_build_array(jsonb_build_object('rider_id', (select id from riders where rider_code='TEST-R1'), 'work_date', '2026-06-10', 'actual_hours', 8)));
+select delete_import('00000000-0000-0000-0000-0000000000f1');
+select pg_temp.check((select orders_completed is null and actual_hours = 8 from rider_performance where work_date='2026-06-10'), 'deleting the orders file keeps that day''s hours');
+select pg_temp.check((select status from import_history where id='00000000-0000-0000-0000-0000000000f1') = 'cancelled', 'file marked deleted');
+do $$ begin
+  perform delete_import('00000000-0000-0000-0000-0000000000f1');
+  raise exception 'FAIL: deleted twice';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - a file is deleted once'; end $$;
+insert into import_history (id, kind, file_name, status, column_mapping) values
+  ('00000000-0000-0000-0000-0000000000f2', 'other', 'payroll.xlsx', 'imported', jsonb_build_object('payroll_month', '2026-08-01', 'columns', '[{"role":"distance"}]'::jsonb));
+update payroll_lines set upload_import_id = '00000000-0000-0000-0000-0000000000f2', orders_override = 9, avg_distance_km = 5
+ where period_id = (select id from payroll_periods where month='2026-08-01') and approved_at is null;
+insert into payroll_adjustments (line_id, kind, category, amount, source, import_id)
+select id, 'deduction', 'fuel', 30, 'file', '00000000-0000-0000-0000-0000000000f2' from payroll_lines where period_id = (select id from payroll_periods where month='2026-08-01') and approved_at is null;
+select pg_temp.check((delete_import('00000000-0000-0000-0000-0000000000f2')->>'rows')::int = (select count(*) from payroll_lines where period_id = (select id from payroll_periods where month='2026-08-01') and approved_at is null), 'payroll file removed from open riders');
+select pg_temp.check((select bool_and(orders_override is null and avg_distance_km is null and deductions = 0) from payroll_lines
+  where period_id = (select id from payroll_periods where month='2026-08-01') and approved_at is null), 'its orders, distance and deductions are gone');
+select pg_temp.check((select approved_at is not null from payroll_lines l join riders r on r.id=l.rider_id where r.rider_code='TEST-R1' and period_id = (select id from payroll_periods where month='2026-08-01')), 'approved rider untouched');
+insert into import_history (id, kind, file_name, status) values ('00000000-0000-0000-0000-0000000000f3', 'riders', 'riders.xlsx', 'imported');
+do $$ begin
+  perform delete_import('00000000-0000-0000-0000-0000000000f3');
+  raise exception 'FAIL: rider list deleted';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - rider list cannot be deleted'; end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+do $$ begin
+  perform delete_import('00000000-0000-0000-0000-0000000000f2');
+  raise exception 'FAIL: rider deleted import';
+exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok  - rider cannot delete files'; end $$;
+reset role;
+
 rollback;
 \echo 'ALL RLS TESTS PASSED'

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, BadgeCheck, Banknote, Calculator, CheckCircle2, Download, Eye, FileText, FileUp, PenLine, Plus, Search, Send, Trash2, Upload, Wallet } from 'lucide-react';
 import Statement from './Statement';
+import DeleteImportButton from '../../components/DeleteImportButton';
 import { planColumns, readPayrollFile, type ColPlan, type ColRole } from '../../lib/payrollFile';
 import type { CellValue } from '../../lib/riderImport';
 import clsx from 'clsx';
@@ -103,9 +104,16 @@ function NewMonthModal({ existing, onClose, onCreated }: { existing: string[]; o
 function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
-  const { can } = useAuth();
+  const { can, profile } = useAuth();
   const qc = useQueryClient();
   const fileInput = useRef<HTMLInputElement>(null);
+  const [deleting, setDeleting] = useState(false);
+  const files = useQuery({ queryKey: ['payroll-files', period.month], queryFn: async () => {
+    const { data, error } = await supabase.from('import_history').select('id,file_name,status,created_at,imported_rows')
+      .eq('kind', 'other').eq('column_mapping->>payroll_month', period.month).order('created_at', { ascending: false });
+    if (error) throw error;
+    return data as { id: string; file_name: string; status: string; created_at: string; imported_rows: number }[];
+  } });
   const [q, setQ] = useState('');
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -237,6 +245,7 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
           {can('payroll', 'approve') && unreleased > 0 && <Button loading={busy === 'release'} icon={<Send className="size-4" />} onClick={() => void releaseAll()}>{t('statement.admin.releaseAll', { count: unreleased })}</Button>}
           {can('payroll', 'edit') && untransferred > 0 && <Button variant="secondary" loading={busy === 'transfer'} icon={<Banknote className="size-4" />} onClick={() => void transferAll()}>{t('statement.admin.transferAll', { count: untransferred })}</Button>}
           {can('payroll', 'export') && <Button variant="secondary" icon={<Download className="size-4" />} onClick={exportCsv}>CSV</Button>}
+          {profile?.is_super_admin && <Button variant="ghost" className="text-danger" icon={<Trash2 className="size-4" />} onClick={() => setDeleting(true)}>{t('payroll.del.button')}</Button>}
         </div>
       </div>
 
@@ -248,6 +257,24 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
       {!locked && approvedCount > 0 && <div className="mb-4"><Alert tone="info">{t('payroll.someApproved', { count: approvedCount, total: lines.data?.length ?? 0 })}</Alert></div>}
       {unreleased > 0 && <div className="mb-4"><Alert tone="info">{t('statement.admin.hiddenHint', { count: unreleased })}</Alert></div>}
       {period.status === 'draft' && (lines.data?.length ?? 0) > 0 && <div className="mb-4"><Alert tone="info">{t('payroll.needsRecalc')}</Alert></div>}
+
+      {!!files.data?.length && (
+        <div className="card mb-6">
+          <div className="px-4 py-3 border-b border-line text-sm font-semibold">{t('payroll.filesTitle')}</div>
+          <ul className="divide-y divide-line">
+            {files.data.map((f) => (
+              <li key={f.id} className="flex items-center gap-3 px-4 py-2 text-sm">
+                <FileUp className="size-4 text-ink-3" />
+                <span className="flex-1 truncate" dir="auto">{f.file_name}</span>
+                <span className="text-xs text-ink-3" dir="ltr">{new Date(f.created_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                {f.status === 'cancelled' ? <Badge tone="neutral">{t('delImport.deleted')}</Badge> : <span className="text-xs text-ink-2">{t('payroll.fileRiders', { count: f.imported_rows })}</span>}
+                {f.status !== 'cancelled' && !locked && (can('payroll', 'create') || can('payroll', 'edit')) &&
+                  <DeleteImportButton id={f.id} fileName={f.file_name} kind="payroll" onDone={(m) => { setInfo(m); void files.refetch(); void refresh(); }} />}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-5 mb-6">
         {[
@@ -330,6 +357,7 @@ function PayrollMonth({ period, onBack }: { period: Period; onBack: () => void }
       </div>
       {uploading && <PayrollUploadModal period={period} riders={riders.data ?? []} lines={lines.data ?? []} onClose={() => setUploading(false)}
         onDone={async (msg) => { setUploading(false); await refresh(); if (canCalc) await calculate(); setInfo(msg); }} />}
+      {deleting && <DeleteMonthModal period={period} onClose={() => setDeleting(false)} onDone={async () => { setDeleting(false); await qc.invalidateQueries({ queryKey: ['payroll-periods'] }); await qc.invalidateQueries({ queryKey: ['payroll-totals'] }); onBack(); }} />}
       {stmtFor && <StatementModal locked={locked || !!(lines.data?.find((l) => l.id === stmtFor.id) ?? stmtFor).approved_at} monthLocked={locked} line={lines.data?.find((l) => l.id === stmtFor.id) ?? stmtFor} onClose={() => setStmtFor(null)} onChanged={refresh} />}
       {adjFor && <AdjustmentsModal line={adjFor} rider={riderOf(adjFor.rider_id)} system={sysOf(adjFor.system_id)} editable={canEditLine && !adjFor.approved_at} onClose={() => setAdjFor(null)} onChanged={refresh} />}
     </>
@@ -364,12 +392,17 @@ function PayrollUploadModal({ period, riders, lines, onClose, onDone }: { period
   const apply = async () => {
     setBusy(true); setError(null);
     try {
+      const { data: imp, error: eh } = await supabase.from('import_history').insert({
+        kind: 'other', file_name: file!.name, status: 'validated', total_rows: rows.length,
+        column_mapping: { payroll_month: period.month, columns: plan },
+      }).select('id').single();
+      if (eh) throw eh;
       const idByCode = new Map(riders.map((r) => [r.rider_code, r.id]));
       const lineByRider = new Map(lines.map((l) => [l.rider_id, l.id]));
       const hasOrders = plan.some((p) => p.role === 'orders');
       const hasDist = plan.some((p) => p.role === 'distance');
       // 1) make sure every rider in the file has a line, and store the uploaded orders
-      const upserts = ok.map((r) => ({ period_id: period.id, rider_id: idByCode.get(r.rider_code)!, ...(hasOrders ? { orders_override: r.orders } : {}), ...(hasDist && r.distance !== null ? { avg_distance_km: r.distance } : {}) }));
+      const upserts = ok.map((r) => ({ period_id: period.id, rider_id: idByCode.get(r.rider_code)!, upload_import_id: imp.id, ...(hasOrders ? { orders_override: r.orders } : {}), ...(hasDist && r.distance !== null ? { avg_distance_km: r.distance } : {}) }));
       for (let i = 0; i < upserts.length; i += 500) {
         const { data, error } = await supabase.from('payroll_lines').upsert(upserts.slice(i, i + 500), { onConflict: 'period_id,rider_id' }).select('id,rider_id');
         if (error) throw error;
@@ -381,16 +414,15 @@ function PayrollUploadModal({ period, riders, lines, onClose, onDone }: { period
         const { error } = await supabase.from('payroll_adjustments').delete().in('line_id', ids.slice(i, i + 200)).eq('source', 'file');
         if (error) throw error;
       }
-      const adj = ok.flatMap((r) => r.adjustments.map((a) => ({ line_id: lineByRider.get(idByCode.get(r.rider_code)!)!, ...a, source: 'file' })));
+      const adj = ok.flatMap((r) => r.adjustments.map((a) => ({ line_id: lineByRider.get(idByCode.get(r.rider_code)!)!, ...a, source: 'file', import_id: imp.id })));
       for (let i = 0; i < adj.length; i += 500) {
         const { error } = await supabase.from('payroll_adjustments').insert(adj.slice(i, i + 500));
         if (error) throw error;
       }
-      await supabase.from('import_history').insert({
-        kind: 'other', file_name: file!.name, status: 'imported', total_rows: rows.length, imported_rows: ok.length, failed_rows: rows.length - ok.length,
-        column_mapping: { payroll_month: period.month, columns: plan }, errors: rows.filter((r) => r.errors.length).map((r) => ({ line: r.line, reason: r.errors.join(', ') })),
-        completed_at: new Date().toISOString(),
-      });
+      await supabase.from('import_history').update({
+        status: 'imported', imported_rows: ok.length, failed_rows: rows.length - ok.length - skipped, skipped_rows: skipped,
+        errors: rows.filter((r) => r.errors.length).map((r) => ({ line: r.line, reason: r.errors.join(', ') })), completed_at: new Date().toISOString(),
+      }).eq('id', imp.id);
       onDone(t('payroll.upload.done', { ok: ok.length, bad: rows.length - ok.length }));
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
@@ -450,6 +482,30 @@ function PayrollUploadModal({ period, riders, lines, onClose, onDone }: { period
           <p className="text-xs text-ink-3 mt-3">{t('payroll.upload.exemptNote')}</p>
         </>
       )}
+    </Modal>
+  );
+}
+
+function DeleteMonthModal({ period, onClose, onDone }: { period: Period; onClose: () => void; onDone: () => Promise<void> }) {
+  const { t, i18n } = useTranslation();
+  const code = period.month.slice(0, 7);
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true); setError(null);
+    const { error: e } = await supabase.rpc('delete_payroll_month', { p_period: period.id, p_confirm: typed.trim() });
+    setBusy(false);
+    if (e) setError(e.message); else await onDone();
+  };
+  return (
+    <Modal open onClose={onClose} title={t('payroll.del.title', { month: monthLabel(period.month, i18n.language) })}
+      footer={<><Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+        <Button loading={busy} disabled={typed.trim() !== code} className="bg-danger hover:bg-danger/90" onClick={() => void run()}>{t('payroll.del.confirm')}</Button></>}>
+      <Alert tone="warning">{t('payroll.del.warn')}</Alert>
+      <label className="block mt-4"><span className="label">{t('payroll.del.type', { code: `\u2066${code}\u2069` })}</span>
+        <input className="input" dir="ltr" placeholder={code} value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
+      {error && <div className="mt-3"><Alert>{error}</Alert></div>}
     </Modal>
   );
 }

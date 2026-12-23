@@ -161,6 +161,15 @@ const en = {
     confirm: 'Import {{count}} rows',
     result: { inserted: 'New days added', filled: 'Days completed or updated', skipped: 'Left unchanged', conflictsNote: '{{count}} rows had different numbers from what is saved and were not changed. Re-import the file and tick "Replace" if the new file is the correct one.' },
   },
+  delImport: {
+    button: 'Delete this file', title: 'Delete uploaded file', confirm: 'Delete file and its numbers', deleted: 'Deleted',
+    explain: {
+      performance: 'This removes the orders or hours this file brought in for its day, so you can upload the correct file. Approved payroll months keep their numbers.',
+      payroll: 'This removes the orders, distances, bonuses and deductions this file brought in for riders who are not approved yet. Then press Calculate again. Approved riders are not changed.',
+    },
+    done: { performance: 'File deleted: {{rows}} rider days updated.', payroll: 'File deleted for {{rows}} riders. Press Calculate to update the salaries.' },
+    approvedLeft: '{{count}} approved riders were left unchanged.',
+  },
   statement: {
     draft: 'Draft: not approved yet', additionsTitle: 'Additions', deductionsTitle: 'Deductions', totalDeductions: 'Total deductions', downloadPdf: 'Download PDF', printOnly: 'Print', km: 'km', title: 'Salary statement', month: 'Month', rider: 'Rider', net: 'Net salary', sar: 'SAR', orders: 'Orders this month', base: 'Basic salary',
     companyPays: 'Not charged: the company pays', verified: 'Verified', notSigned: 'Not signed yet', print: 'Print / save as PDF', back: 'All my statements',
@@ -184,6 +193,7 @@ const en = {
     },
   },
   payroll: {
+    filesTitle: 'Payroll files uploaded for this month', fileRiders: '{{count}} riders', del: { button: 'Delete this month', title: 'Delete payroll month {{month}}', warn: 'This deletes the month completely: every rider line, uploaded orders, bonuses and deductions, statements, signatures and transfer records. Riders will no longer see these statements. This cannot be undone. One record of the deletion stays in the audit log.', type: 'Type {{code}} to confirm', confirm: 'Delete permanently' }, 
     approveSelected: 'Approve {{count}} selected', approvedSelected: '{{count}} riders approved. You can now show their statements to them.', calcFirst: 'Press Calculate first', someApproved: '{{count}} of {{total}} riders are approved and locked. The others can still change.', selectAll: 'Select all ready riders', selectRider: 'Select rider', lineApproved: 'Approved', unapprove: 'Unapprove this rider', 
     subtitle: 'Monthly rider salaries from the company salary tables', tabs: { months: 'Payroll months', systems: 'Salary systems' },
     months: 'Payroll months', newMonth: 'New payroll month', month: 'Month', riders: 'Riders', net: 'Net total', noMonths: 'No payroll months yet',
