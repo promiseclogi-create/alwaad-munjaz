@@ -174,3 +174,33 @@ export function mergeStatus(row: Existing, kind: PerfKind, cur: Existing | undef
   if (cols.some((c) => cur[c] === null && row[c] !== null)) return 'fill';
   return 'same';
 }
+
+export type JoinWarning = 'not_in_orders_file' | 'not_in_hours_file';
+export interface JoinedRow extends Existing { key: string; rider_code: string; work_date: string; warnings: (PerfIssue | JoinWarning)[] }
+
+/**
+ * Joins the valid rows of the orders file and the hours file into one row per
+ * rider and day. When both files are given, a rider found in only one of them is
+ * flagged so the admin can spot a missing file row.
+ */
+export function joinFiles(orders: PerfRow[] | null, hours: PerfRow[] | null): JoinedRow[] {
+  const out = new Map<string, JoinedRow>();
+  const take = (rows: PerfRow[] | null, src: 'orders' | 'hours') => {
+    (rows ?? []).filter((r) => !r.errors.length).forEach((r) => {
+      const key = `${r.rider_code}|${r.work_date}`;
+      const j = out.get(key) ?? { key, rider_code: r.rider_code, work_date: r.work_date!, orders_completed: null, orders_cancelled: null, working_hours: null, actual_hours: null, warnings: [] };
+      if (src === 'orders') { j.orders_completed = r.orders_completed; j.orders_cancelled = r.orders_cancelled; }
+      else { j.working_hours = r.working_hours; j.actual_hours = r.actual_hours; }
+      r.warnings.forEach((w) => { if (!j.warnings.includes(w)) j.warnings.push(w); });
+      out.set(key, j);
+    });
+  };
+  take(orders, 'orders'); take(hours, 'hours');
+  const ordKeys = new Set((orders ?? []).filter((r) => !r.errors.length).map((r) => `${r.rider_code}|${r.work_date}`));
+  const hrsKeys = new Set((hours ?? []).filter((r) => !r.errors.length).map((r) => `${r.rider_code}|${r.work_date}`));
+  if (orders && hours) out.forEach((j) => {
+    if (!ordKeys.has(j.key)) j.warnings.push('not_in_orders_file');
+    if (!hrsKeys.has(j.key)) j.warnings.push('not_in_hours_file');
+  });
+  return [...out.values()];
+}

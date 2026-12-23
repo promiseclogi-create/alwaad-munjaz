@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoDetectPerf, buildPerfRows, detectKind, mergeStatus, parseDate, parseHours, requiredFields } from '../perfImport';
+import { autoDetectPerf, buildPerfRows, detectKind, joinFiles, mergeStatus, parseDate, parseHours, requiredFields } from '../perfImport';
 
 describe('parsers', () => {
   it('parses dates', () => {
@@ -66,5 +66,21 @@ describe('mergeStatus', () => {
     expect(mergeStatus(row, 'orders', { ...empty, orders_completed: 15 })).toBe('same');
     expect(mergeStatus(row, 'orders', { ...empty, orders_completed: 14 })).toBe('conflict');
     expect(mergeStatus(row, 'hours', { ...empty, orders_completed: 14, actual_hours: 9.5 })).toBe('same');
+  });
+});
+
+describe('joinFiles', () => {
+  const known = new Set(['1', '2', '3']);
+  const ord = buildPerfRows([[1, 10], [2, 5], [9, 1]], autoDetectPerf(['Rider Id', 'Completed Deliveries']), 'orders', '2026-12-22', known, '2026-12-23');
+  const hrs = buildPerfRows([[1, 8.5], [3, 2]], autoDetectPerf(['Rider Id', 'Actual Working Hours']), 'hours', '2026-12-22', known, '2026-12-23');
+  it('joins both files per rider and day', () => {
+    const j = joinFiles(ord, hrs);
+    expect(j.find((r) => r.rider_code === '1')).toMatchObject({ orders_completed: 10, actual_hours: 8.5, warnings: [] });
+    expect(j.find((r) => r.rider_code === '2')).toMatchObject({ orders_completed: 5, actual_hours: null, warnings: ['not_in_hours_file'] });
+    expect(j.find((r) => r.rider_code === '3')).toMatchObject({ orders_completed: null, actual_hours: 2, warnings: ['not_in_orders_file'] });
+    expect(j).toHaveLength(3); // unknown rider 9 stays out
+  });
+  it('works with one file only', () => {
+    expect(joinFiles(ord, null).every((r) => !r.warnings.length)).toBe(true);
   });
 });
